@@ -88,18 +88,54 @@ public final class Shell {
   }
 
   /**
-   * KernelSU soft reboot: runs only {@code ksud soft-reboot}, detached so it outlives this root
-   * shell, and refuses without any fallback when this KernelSU has none. Ember never runs a full
+   * KernelSU soft reboot: stops any lingering Vector daemon so a duplicate instance cannot crash
+   * the new one on startup, then runs {@code ksud soft-reboot} detached so it outlives this root
+   * shell. When {@code ksud}'s UAPI version mismatches a late-loaded KernelSU kernel module (where
+   * {@code ksud soft-reboot} silently skips with exit 0), falls back to the same userspace-only
+   * emulated soft-reboot sequence under KernelSU's BusyBox standalone mode. Ember never runs a full
    * reboot; on a temporary root that would lose root. {@code manual} is shown on refusal.
    */
   public static String softReboot(String manual) {
     String ksud = "/data/adb/ksud";
+    String bb = "/data/adb/ksu/bin/busybox";
     String how = manual.replace("'", "");
     return guard()
         + "[ -x " + ksud + " ] || fail 'KernelSU tools not found. " + how + "'\n"
         + ksud + " help soft-reboot >/dev/null 2>&1 || fail 'This KernelSU has no soft reboot"
         + " command. " + how + "'\n"
-        + "setsid sh -c 'sleep 1; exec " + ksud + " soft-reboot' </dev/null >/dev/null 2>&1 &\n"
+        + "KU=$(" + ksud + " -V 2>/dev/null | grep -oE 'uapi:[[:space:]]*[0-9]+' | grep -oE '[0-9]+' | head -n 1 || true)\n"
+        + "KI=$(" + ksud + " debug info 2>/dev/null | grep -oE '^uapi_version:[[:space:]]*[0-9]+' | grep -oE '[0-9]+' | head -n 1 || true)\n"
+        + "EMULATE=0\n"
+        + "if [ -n \"$KU\" ] && [ -n \"$KI\" ] && [ \"$KU\" != \"$KI\" ]; then\n"
+        + "  [ -x " + bb + " ] || fail 'KernelSU UAPI mismatch (ksud='$KU', kernel='$KI') and busybox not found. " + how + "'\n"
+        + "  EMULATE=1\n"
+        + "fi\n"
+        + "setsid sh -c 'sleep 1; "
+        + "pkill -9 -x vectord 2>/dev/null || true; "
+        + "pkill -9 -f org\\.matrix\\.vector\\.daemon\\.VectorDaemon 2>/dev/null || true; "
+        + "rm -f /data/adb/lspd/.cli_sock 2>/dev/null || true; "
+        + "if [ \"$1\" != 1 ]; then exec " + ksud + " soft-reboot; fi; "
+        + "export ASH_STANDALONE=1; "
+        + "export PATH=/data/adb/ksu/bin:/system/bin:/vendor/bin:$PATH; "
+        + "/data/adb/ksu/bin/resetprop sys.boot_completed 0 2>/dev/null || setprop sys.boot_completed 0; "
+        + "for d in /data/adb/modules/*; do "
+        + "[ -d \"$d\" ] && [ ! -f \"$d/disable\" ] && [ ! -f \"$d/remove\" ] || continue; "
+        + "[ -f \"$d/emulated-soft-reboot.sh\" ] && " + bb + " sh \"$d/emulated-soft-reboot.sh\" || true; "
+        + "done; "
+        + "stop; "
+        + "i=0; while [ $i -lt 30 ]; do pidof zygote64 >/dev/null 2>&1 || break; sleep 0.2; i=$((i + 1)); done; "
+        + "for d in /data/adb/modules/*; do "
+        + "[ -d \"$d\" ] && [ ! -f \"$d/disable\" ] && [ ! -f \"$d/remove\" ] || continue; "
+        + "[ -f \"$d/post-fs-data.sh\" ] && " + bb + " sh \"$d/post-fs-data.sh\" || true; "
+        + "done; "
+        + "start; sleep 0.2; "
+        + "for d in /data/adb/modules/*; do "
+        + "[ -d \"$d\" ] && [ ! -f \"$d/disable\" ] && [ ! -f \"$d/remove\" ] || continue; "
+        + "[ -f \"$d/service.sh\" ] && " + bb + " sh \"$d/service.sh\" </dev/null >/dev/null 2>&1 & "
+        + "done; "
+        + "for s in /data/adb/service.d/*.sh; do "
+        + "[ -f \"$s\" ] && " + bb + " sh \"$s\" </dev/null >/dev/null 2>&1 & "
+        + "done' _ \"$EMULATE\" </dev/null >/dev/null 2>&1 &\n"
         + "echo started\n";
   }
 }
