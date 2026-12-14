@@ -155,8 +155,8 @@ public final class GoogleTest {
     syntaxOnly().run(Shell.softReboot("Use KernelSU."));
     check(!Shell.softReboot("Use KernelSU.").matches("(?s).*\\breboot\\s*(\\n|$).*"), "no plain reboot command");
     check(Shell.softReboot("Use KernelSU.").contains("ksud soft-reboot"), "soft reboot only");
-    check(Shell.softReboot("Use KernelSU.").contains("pkill -9 -x vectord"), "cleans up stale vectord before soft reboot");
-    check(Shell.softReboot("Use KernelSU.").contains("[o]rg\\.matrix\\.vector\\.daemon\\.VectorDaemon"), "pkill -f pattern must not match its own sh -c command line");
+    check(Shell.softReboot("Use KernelSU.").contains("pidof vectord"), "cleans up stale vectord via pidof before soft reboot");
+    check(!Shell.softReboot("Use KernelSU.").contains("pkill -9 -f"), "never uses pkill -f inside sh -c (would match itself)");
     check(Shell.softReboot("Use KernelSU.").contains("ASH_STANDALONE=1"), "emulates soft reboot under BusyBox standalone when ksud UAPI mismatches");
     System.out.println("GoogleTest passed");
   }
