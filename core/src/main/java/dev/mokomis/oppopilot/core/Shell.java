@@ -112,7 +112,7 @@ public final class Shell {
         + "fi\n"
         + "setsid sh -c 'sleep 1; "
         + "pkill -9 -x vectord 2>/dev/null || true; "
-        + "pkill -9 -f org\\.matrix\\.vector\\.daemon\\.VectorDaemon 2>/dev/null || true; "
+        + "pkill -9 -f \"[o]rg\\.matrix\\.vector\\.daemon\\.VectorDaemon\" 2>/dev/null || true; "
         + "rm -f /data/adb/lspd/.cli_sock 2>/dev/null || true; "
         + "if [ \"$1\" != 1 ]; then exec " + ksud + " soft-reboot; fi; "
         + "export ASH_STANDALONE=1; "
