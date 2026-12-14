@@ -21,12 +21,38 @@ final class LhdcSection {
     body.setOrientation(LinearLayout.VERTICAL);
     card.addView(body);
     Runnable[] read = new Runnable[1];
+    // The initial read runs on its own thread, not h.task: the Audio page fires several reads while
+    // it builds and h.task drops all but the first while busy, which would leave this card empty
+    // (now that it's last on the page). Saves/restarts below still go through h.task when idle.
     read[0] =
-        () ->
-            h.task(
-                "Reading LHDC allowlist",
-                repo::read,
-                s -> render(body, s, new TreeSet<>(s.prefixes), repo, h, read[0]));
+        () -> {
+          body.removeAllViews();
+          Views.caption(body, "Reading…");
+          new Thread(
+                  () -> {
+                    LhdcRepository.State s = null;
+                    String error = null;
+                    try {
+                      s = repo.read();
+                    } catch (Exception e) {
+                      error = e.getMessage() == null ? e.toString() : e.getMessage();
+                    }
+                    final LhdcRepository.State state = s;
+                    final String err = error;
+                    body.post(
+                        () -> {
+                          if (state == null) {
+                            body.removeAllViews();
+                            Views.caption(body, "Couldn't read the LHDC allowlist: " + err);
+                            Views.button(Views.actions(body), "Retry", read[0]);
+                          } else {
+                            render(body, state, new TreeSet<>(state.prefixes), repo, h, read[0]);
+                          }
+                        });
+                  },
+                  "ember-lhdc-read")
+              .start();
+        };
     read[0].run();
   }
 

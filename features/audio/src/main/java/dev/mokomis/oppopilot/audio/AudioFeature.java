@@ -60,11 +60,42 @@ public final class AudioFeature implements Feature {
     return R.drawable.op_ic_feature_audio;
   }
 
+  public static final Fix GRANULAR =
+      new Fix(
+          "audio.granular",
+          "Finer media volume",
+          "ColorOS's media volume jumps in big steps, so the volume keys can't land on the level"
+              + " you want.",
+          "ColorOS runs media volume on a fine 0–160 internal range but forces each Volume key"
+              + " press to move a tenth of it, so about sixteen presses cover the whole range and"
+              + " the quiet end is coarse.",
+          "Ember's system_server hook rescales just that forced media-key step so the whole range"
+              + " is covered in about a hundred presses instead. Nothing else about volume"
+              + " changes, and turning it off restores ColorOS's stock stepping.",
+          "This changes only the Volume key step for media; the slider and maximum loudness are"
+              + " unchanged. It applies as soon as Ember's audio hook has loaded.");
+
+  public static final Fix VOLUP =
+      new Fix(
+          "audio.volup",
+          "Disable the Volume-Up key",
+          "The Pad Mini's Volume-Up key sits where a telescopic controller grips it, so the"
+              + " controller keeps pressing it and the volume creeps up on its own.",
+          "The volume rocker is placed so a clamping controller rests on the Volume-Up half,"
+              + " repeating the key and raising the volume while you play.",
+          "Ember's system_server hook drops the Volume-Up key before anything acts on it, so the"
+              + " key does nothing until you turn this off. Volume-Down and the on-screen slider"
+              + " still work. A quick-settings tile toggles the same setting.",
+          "This disables the physical Volume-Up key everywhere while it's on. It takes effect as"
+              + " soon as Ember's audio hook has loaded.");
+
   public List<Fix> fixes() {
-    return Arrays.asList(LOW_LATENCY, LHDC);
+    return Arrays.asList(LOW_LATENCY, LHDC, GRANULAR, VOLUP);
   }
 
-  public List<DashboardControl> dashboard(Context c, FeatureHost h) {
+  public List<DashboardControl> dashboard(Context c, FeatureHost h) throws Exception {
+    VolumeRepository volume = new VolumeRepository(h.root());
+    VolumeRepository.State v = volume.read();
     return Arrays.asList(
         DashboardControl.link(
                 "Low-latency audio", "Switched on per app; there's no global override.", "apps")
@@ -78,7 +109,29 @@ public final class AudioFeature implements Feature {
                 "",
                 "",
                 null)
-            .fixes(LHDC));
+            .fixes(LHDC),
+        new DashboardControl(
+                "Finer media volume",
+                "The Volume keys move media volume in about 100 fine steps",
+                v.granular() ? "ON" : "OFF",
+                v.granular(),
+                "audio",
+                "The Volume keys will move media volume in about 100 fine steps. It applies once"
+                    + " Ember's audio hook has loaded.",
+                "ColorOS's stock volume stepping returns.",
+                volume::setGranular)
+            .fixes(GRANULAR),
+        new DashboardControl(
+                "Disable Volume-Up key",
+                "Drops the Volume-Up key so a controller can't keep pressing it",
+                v.volumeUpDisabled() ? "ON" : "OFF",
+                v.volumeUpDisabled(),
+                "audio",
+                "The physical Volume-Up key stops responding; Volume-Down and the on-screen slider"
+                    + " still work. It applies once Ember's audio hook has loaded.",
+                "The Volume-Up key works normally again.",
+                volume::setVolumeUpDisabled)
+            .fixes(VOLUP));
   }
 
   public View createPage(Context c, FeatureHost h) {
@@ -106,7 +159,7 @@ public final class AudioFeature implements Feature {
     card.addView(state);
     Views.primaryButton(Views.actions(card), "Choose apps", () -> h.openFeature("apps"));
 
-    LhdcSection.add(l, c, h);
+    VolumeSection.add(l, c, h);
 
     LinearLayout undo = Views.card(l);
     Views.title(undo, "Undo low-latency audio changes");
@@ -162,6 +215,9 @@ public final class AudioFeature implements Feature {
                           h.message("Stock restored. MMAP changes take effect after reboot.");
                           read.run();
                         })));
+
+    // LHDC last: its paired-device list can get long, so keep it below the other controls.
+    LhdcSection.add(l, c, h);
     read.run();
     return Views.scroll(l);
   }

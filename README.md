@@ -2,11 +2,11 @@
 
 **One root app that fixes what holds the OPPO Pad Mini (OPD2515) back, especially for game streaming. Now updated for ColorOS 17 china ROM on temproot with Google AI integrations and another feature or 2**
 
-> **For ColorOS 17 (Android 17) on the OPPO Pad Mini (OPD2515).** This is a fork of [Mokomis/ember](https://github.com/Mokomis/ember) with Google Integrations (hey google hotword, hold bottom bar for Circle to Search, hold power button for gemini) and an LHDC allowlist that fixes the lack of lhdc support. It is **no longer tied to one exact build**: the Wi-Fi driver patch is worked out from your own driver, and the other fixes run on any ColorOS 17. It has only been **tested on OPD2515_17.0.0.103(CN01)** (V17.0.0, kernel `6.12.69-android16-6-g242e1a07f878-ab15865446-4k`, rooted via the TimerRoot temporary KernelSU exploit), and should work just as well on newer exploitable ColorOS 17 builds — though a feature that hooks an OPPO internal class may stop working if a future build renames it or changes it heavily (it fails quietly and says so; it won't break the tablet). Root is assumed to be temporary: Ember only ever offers a KernelSU soft reboot.
+> **For ColorOS 17 (Android 17) on the OPPO Pad Mini (OPD2515).** This is a fork of [Mokomis/ember](https://github.com/Mokomis/ember) with Google Integrations (hey google hotword, hold bottom bar for Circle to Search, hold power button for gemini) an LHDC allowlist that fixes the lack of lhdc support, finer media-volume stepping, and a toggle (with a quick-settings tile) that disables the Volume-Up key so a telescopic controller can't keep pressing it. It is **no longer tied to one exact build**: the Wi-Fi driver patch is worked out from your own driver, and the other fixes run on any ColorOS 17. It has only been **tested on OPD2515_17.0.0.103(CN01)** (V17.0.0, kernel `6.12.69-android16-6-g242e1a07f878-ab15865446-4k`, rooted via the TimerRoot temporary KernelSU exploit), and should work just as well on newer exploitable ColorOS 17 builds — though a feature that hooks an OPPO internal class may stop working if a future build renames it or changes it heavily (it fails quietly and says so; it won't break the tablet). Root is assumed to be temporary: Ember only ever offers a KernelSU soft reboot.
 
-**Version 1.2.6** · [Download](https://github.com/okpossibility-oss/ember/releases/latest) · [What was tested](docs/VERIFICATION.md) · [Recovery](docs/RECOVERY.md)
+**Version 1.2.7** · [Download](https://github.com/okpossibility-oss/ember/releases/latest) · [What was tested](docs/VERIFICATION.md) · [Recovery](docs/RECOVERY.md)
 
-Release APKs are signed with this certificate (SHA-256): `78:7C:E7:64:E1:08:21:73:C0:E8:F0:37:AB:33:F8:F3:AC:A7:A6:AD:A9:E8:69:85:6E:C0:06:A3:40:A1:52:E0`. Check with `apksigner verify --print-certs Ember-1.2.6.apk`.
+Release APKs are signed with this certificate (SHA-256): `78:7C:E7:64:E1:08:21:73:C0:E8:F0:37:AB:33:F8:F3:AC:A7:A6:AD:A9:E8:69:85:6E:C0:06:A3:40:A1:52:E0`. Check with `apksigner verify --print-certs Ember-1.2.7.apk`.
 
 **Installing:** this release is signed with a different key from Mokomis's releases and from debug builds, so Android won't install it over them. Uninstall the old Ember first. That loses its root grant, Vector scope and history, but not root helpers or device settings.
 
@@ -55,6 +55,8 @@ The tool locates the two MLO-guard branches by symbol and prints the new offsets
 | ColorOS picks each app's refresh rate | Lets you choose Adaptive, 60, 120 or 144 Hz per app, through a small hook loaded by Vector |
 | Low-latency audio only for allowlisted apps | Adds the apps you choose to both ColorOS audio allowlists, keeping every other entry |
 | LHDC only for headphones on ColorOS's list | Adds the Bluetooth address prefixes you choose to ColorOS's LHDC v3 allowlist, through a bind mount (Audio tab) |
+| ColorOS media volume jumps in big steps | Rescales the forced media-key step so the Volume keys move media volume in ~100 fine steps, through a small System Framework hook (Audio tab) |
+| A telescopic controller keeps pressing the Pad Mini's Volume-Up key | Drops the Volume-Up key in system_server while you choose, leaving Volume-Down and the slider; toggled on the Audio tab or a quick-settings tile |
 | No Circle to Search, "Hey Google" or Google assistant on China ColorOS | Google Integrations tab, merged from ColorCTS: gesture-bar Circle to Search, hotword permissions, power-button assistant, and protection of Google's apps from the HeyTap store |
 | 6 GHz networks hidden | Turns on the 6 GHz band in the radio's configuration, keeping the rest of the file |
 | Wi-Fi 7 link narrows to 80 MHz at light load | Loads a copy of the tablet's own Wi-Fi driver, changed to connect without multi-link, so the width never switches |
@@ -62,6 +64,7 @@ The tool locates the two MLO-guard branches by symbol and prints the new offsets
 | Cold GPU at the start of every frame | Sets a minimum GPU clock and keeps the GPU from powering off between frames, while you want it |
 | Razer Kishi V3 Pro can't rumble | Runs Rumblebridge, which gives games a controller that can rumble and passes the rumble to the Kishi's motors |
 | Wireless debugging switches off at every boot | Optionally turns it back on after each boot |
+| Developer options and USB debugging switch off at every boot | Optionally turns both back on after each boot (Developer tab); USB-debugging approval on the tablet still applies |
 
 Every fix is optional and off until you turn it on. In the app, each one explains the problem, how Ember changes the device, and what to keep in mind.
 
@@ -84,7 +87,7 @@ The setup checklist that opens on first start checks each of these and walks you
 
 ## Install
 
-1. Download `Ember-1.2.6.apk` from the [latest release](https://github.com/okpossibility-oss/ember/releases/latest) and install it. Unlock the tablet and approve ColorOS's install prompt if it asks.
+1. Download `Ember-1.2.7.apk` from the [latest release](https://github.com/okpossibility-oss/ember/releases/latest) and install it. Unlock the tablet and approve ColorOS's install prompt if it asks.
 2. In **KernelSU → Superuser**, turn on root for **Ember**.
 3. Open Ember and work through the **setup checklist**, then tap **Proceed**.
 4. Use the **Dashboard** to see what is on, and each feature's page to change it. **Apps** holds the per-app refresh rate and audio choices.
@@ -102,7 +105,7 @@ Ember was called **OppoPilot** before 1.0 and keeps the same package ID (`dev.mo
 - **Wi-Fi:** persistent Wi-Fi 7/6 GHz capability, stock band restore, exact-hash guarded driver generation/install/update/apply/disable/uninstall, and separate firmware thermal-workaround controls.
 - **GPU:** supported manual floors, readback/rollback, stock restore and opt-in one-shot application at startup. No unreliable Android foreground watcher is carried over.
 - **Controller:** Rumblebridge native-service install/update/start/stop/uninstall, authenticated haptic settings, test requests and Razer handover. The underlying controller-forwarding daemon remains independent of the UI. You may not need it: in XInput mode the Kishi is an Xbox-style pad, but this tablet's kernel lacks `CONFIG_JOYSTICK_XPAD_FF`, so Android finds no motors. Moonlight forks (Artemis, Artemide) work around that with their own driver ("Xbox 360/One USB gamepad driver" and "Override native Xbox gamepad support" on, Auto XInput Mode off in Razer Nexus), reported by a user but not tested here. The standalone open-source [Rumblebridge](https://github.com/Mokomis/rumblebridge) (MIT) remains an alternative, with its own control panel for status and settings.
-- **Developer tools:** opt-in wireless-debugging boot/reconnect recovery, preserving the existing Android pairing/network rules.
+- **Developer tools:** opt-in wireless-debugging boot/reconnect recovery, and an opt-in boot helper that turns Developer options and USB debugging back on after each (soft) reboot, all preserving the existing Android pairing/network/authorisation rules.
 - **Recovery:** protected baselines, ownership/conflict checks, pending-operation inspection, local operation history and explicit soft-reboot control (never a full reboot).
 
 Opening a screen does not change device settings or migrate services. The existing buffer experiment is recognized and remains disabled. There is no global “optimize everything” action.
@@ -121,6 +124,8 @@ Never run both refresh hooks together. The old loaded hook can serve Ember's com
 ### Audio
 
 ON gives attribute `0` in both ColorOS audio lists. The client still chooses and requests its supported path. A save briefly interrupts sound. Raw changes need audioserver restart; MMAP changes require a later reboot. Existing Audio Manager backup/ownership state is reused. Restore Stock refuses to remove an override that predated that manager; Restore pre-manager backup preserves the original configuration.
+
+**Finer media volume** and **Disable Volume-Up key** are two System Framework hooks loaded by Vector, each gated by a root-set `persist.ember.audio.*` property the hook reads live. Finer volume rescales only ColorOS's forced media-key step (0–160 internal range) so the Volume keys cover the range in ~100 presses; the slider and maximum loudness are unchanged. Disable Volume-Up drops the Volume-Up key in `system_server` before anything acts on it, leaving Volume-Down and the on-screen slider; a quick-settings tile ("Vol-Up off") toggles the same setting. Both apply as soon as the hook has loaded; a fresh install (or re-rooting) needs one soft reboot to load it, which the page tells you. Turning either off restores ColorOS's own behaviour.
 
 ### Driver and service migration
 

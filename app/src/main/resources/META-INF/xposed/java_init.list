@@ -1,2 +1,3 @@
 dev.mokomis.oppopilot.display.ModuleEntry
 dev.mokomis.oppopilot.google.hook.GoogleModuleEntry
+dev.mokomis.oppopilot.audio.hook.AudioModuleEntry

@@ -16,7 +16,9 @@ final class DeveloperDashboard {
                     + " /data/adb/service.d/wireless-debugging.sh ]; then echo yes; else echo no;"
                     + " fi\n"
                     + "if [ -f /data/adb/oppopilot/wifi/keep-adb-wifi ]; then echo yes; else echo"
-                    + " no; fi\n");
+                    + " no; fi\n"
+                    + "if [ -f /data/adb/service.d/oppopilot-dev-options.sh ]; then echo yes; else"
+                    + " echo no; fi\n");
     String[] v = raw.trim().split("\\n");
     return Arrays.asList(
         new DashboardControl(
@@ -40,6 +42,18 @@ final class DeveloperDashboard {
                 + " Android's approved-network rules still apply.",
             "The Wi-Fi helper stops turning wireless debugging back on.",
             repo::keepAfterReset)
-            .fixes(DeveloperFeature.WIRELESS_DEBUG));
+            .fixes(DeveloperFeature.WIRELESS_DEBUG),
+        new DashboardControl(
+            "Developer options after reboot",
+            "Developer options and USB debugging turned back on after a reboot",
+            "USB-debugging approval on the tablet still applies",
+            v[2].equals("yes"),
+            "developer",
+            "A startup helper turns Developer options and USB debugging back on after each boot."
+                + " It changes nothing right now, and a computer connecting over USB must still be"
+                + " approved on the tablet.",
+            "The startup helper is removed. The current switches stay as they are.",
+            repo::configureDevOptions)
+            .fixes(DeveloperFeature.DEVELOPER_OPTIONS));
   }
 }

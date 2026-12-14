@@ -8,7 +8,8 @@ public final class DeveloperRepository {
   private final RootExecutor root;
   private static final String D = "/data/adb/oppopilot/developer",
       BOOT = "/data/adb/service.d/oppopilot-debugging.sh",
-      OLD = "/data/adb/service.d/wireless-debugging.sh";
+      OLD = "/data/adb/service.d/wireless-debugging.sh",
+      DEV_BOOT = "/data/adb/service.d/oppopilot-dev-options.sh";
 
   public DeveloperRepository(AssetSource assets, RootExecutor root) {
     this.assets = assets;
@@ -24,7 +25,50 @@ public final class DeveloperRepository {
             + BOOT
             + " ] || echo 'Ember at-boot helper present'\n"
             + "[ ! -f /data/adb/oppopilot/wifi/keep-adb-wifi ] || echo 'Managed Wi-Fi reconnect"
-            + " recovery configured'\n");
+            + " recovery configured'\n"
+            + "echo \"Developer options: $(settings get global development_settings_enabled),"
+            + " USB debugging: $(settings get global adb_enabled)\"\n[ ! -f "
+            + DEV_BOOT
+            + " ] || echo 'Developer-options at-boot helper present'\n");
+  }
+
+  /**
+   * Installs or removes a boot helper that turns Developer options and USB debugging back on after
+   * a reboot (ColorOS clears both). Backs up and refuses to overwrite a helper changed outside
+   * Ember; never changes the switches now, only what happens at the next boot.
+   */
+  public String configureDevOptions(boolean enabled) throws Exception {
+    String prefix =
+        Shell.guard()
+            + Shell.lock("developer")
+            + "D="
+            + D
+            + "\n[ ! -L \"$D\" ] || fail 'Unsafe developer directory'\n"
+            + "mkdir -p \"$D\"\nchmod 700 \"$D\"\n"
+            + "if [ -e "
+            + DEV_BOOT
+            + " ]; then [ -f \"$D/devopts.sha\" ] && [ \"$(sha256sum "
+            + DEV_BOOT
+            + " | cut -d' ' -f1)\" = \"$(cat \"$D/devopts.sha\")\" ] || fail 'Developer-options"
+            + " boot helper changed externally'; fi\n";
+    if (enabled)
+      prefix +=
+          Shell.stage(D + "/devopts.next", assets.read("oppopilot/tools/developer-options.sh"))
+              + "chmod 700 \"$D/devopts.next\"\nmv \"$D/devopts.next\" "
+              + DEV_BOOT
+              + "\nsha256sum "
+              + DEV_BOOT
+              + " | cut -d' ' -f1 > \"$D/devopts.sha\"\n";
+    return root.run(
+        prefix
+            + (!enabled
+                ? "rm -f "
+                    + DEV_BOOT
+                    + "\nfor p in $(pgrep -f oppopilot-dev-options.sh 2>/dev/null || true); do kill"
+                    + " \"$p\" 2>/dev/null || true; done\n"
+                : "")
+            + "echo 'Developer-options boot recovery saved. The current switches were not"
+            + " changed.'\n");
   }
 
   public String configure(boolean enabled) throws Exception {

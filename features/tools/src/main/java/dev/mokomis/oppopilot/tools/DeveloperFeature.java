@@ -43,8 +43,24 @@ public final class DeveloperFeature implements Feature {
     return R.drawable.op_ic_feature_tools;
   }
 
+  static final Fix DEVELOPER_OPTIONS =
+      new Fix(
+          "developer.options",
+          "Developer options that survive reboots",
+          "ColorOS turns Developer options and USB debugging off at every reboot, so each time you"
+              + " have to tap Build number again and switch USB debugging back on.",
+          "On this firmware both Settings > Developer options (its master switch) and USB debugging"
+              + " are reset to off on every boot, including a soft reboot. Until you re-enable"
+              + " them by hand, the Developer options menu is hidden and a computer can't connect"
+              + " over USB.",
+          "An optional startup helper waits for the system after a reboot and turns the same two"
+              + " switches back on, checking they stay on. It changes nothing right now.",
+          "Android's USB-debugging authorisation still applies: a computer connecting over USB must"
+              + " still be approved on the tablet. Nothing is switched on at the moment. Behaviour"
+              + " at boot hasn't been re-verified since the last helper change.");
+
   public List<Fix> fixes() {
-    return Collections.singletonList(WIRELESS_DEBUG);
+    return Arrays.asList(WIRELESS_DEBUG, DEVELOPER_OPTIONS);
   }
 
   public List<DashboardControl> dashboard(Context c, FeatureHost h) throws Exception {
@@ -56,16 +72,23 @@ public final class DeveloperFeature implements Feature {
     DeveloperRepository repo = new DeveloperRepository(new AndroidAssets(c), host.root());
     LinearLayout state = new LinearLayout(c);
     state.setOrientation(LinearLayout.VERTICAL);
+    LinearLayout devState = new LinearLayout(c);
+    devState.setOrientation(LinearLayout.VERTICAL);
     Runnable[] read = new Runnable[1];
     read[0] =
         () ->
             host.task(
                 "Checking wireless debugging",
                 () -> DeveloperDashboard.read(c, host),
-                controls -> render(state, controls, repo, host, read[0]));
+                controls -> {
+                  render(state, controls, repo, host, read[0]);
+                  renderDevOptions(devState, controls.get(2), repo, host, read[0]);
+                });
     Views.header(l, title(), description(), read[0]);
     LinearLayout card = Views.fixCard(l, WIRELESS_DEBUG);
     card.addView(state);
+    LinearLayout devCard = Views.fixCard(l, DEVELOPER_OPTIONS);
+    devCard.addView(devState);
 
     LinearLayout details = Views.card(l);
     LinearLayout more = Views.disclosure(details, "Technical details", "developer.details", false);
@@ -76,6 +99,33 @@ public final class DeveloperFeature implements Feature {
         () -> host.task("Reading helper status", repo::inspect, output::setText));
     read[0].run();
     return Views.scroll(l);
+  }
+
+  private static void renderDevOptions(
+      LinearLayout state,
+      DashboardControl control,
+      DeveloperRepository repo,
+      FeatureHost h,
+      Runnable refresh) {
+    state.removeAllViews();
+    boolean on = Boolean.TRUE.equals(control.enabled);
+    Views.statusRow(state, "Turn them back on after a reboot", on, on ? "ON" : "OFF");
+    Views.caption(state, control.status + ".");
+    Views.button(
+        Views.actions(state),
+        on ? "Turn off…" : "Turn on…",
+        () ->
+            h.confirm(
+                on
+                    ? "Stop restoring Developer options at boot?"
+                    : "Keep Developer options after reboots?",
+                on ? control.offMessage : control.onMessage,
+                on ? "Turn off" : "Turn on",
+                () ->
+                    h.task(
+                        on ? "Removing developer-options helper" : "Installing developer-options helper",
+                        () -> repo.configureDevOptions(!on),
+                        r -> refresh.run())));
   }
 
   private static void render(
