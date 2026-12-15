@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.mokomis.oppopilot.display;
 
+import android.app.AlertDialog;
 import android.content.Context;
 import android.view.View;
 import android.widget.*;
@@ -26,6 +27,25 @@ public final class DisplayFeature implements Feature {
               + " soft reboot. Never enable the old Refresh Manager hook at the same time. This sets the"
               + " screen's refresh rate, not the frame rate the app renders.");
 
+  public static final Fix NETFLIX_HDR =
+      new Fix(
+          "display.netflix_hdr",
+          "Netflix HDR10 / Dolby Vision",
+          "The panel and codecs support Dolby Vision and HDR10, but Netflix omits HDR for the"
+              + " China OPD2515 model.",
+          "OPPO Pad Mini (OPD2515) has Widevine L1 on a locked bootloader, a 1600-nit HDR10/Dolby"
+              + " Vision panel, and hardware HEVC/Dolby Vision decoders, yet Netflix's server"
+              + " deviceConfig omits HDR flags because OPD2515 is not on Netflix's HDR whitelist.",
+          "Inside Netflix's process only (through Vector), Ember overrides Build and ro.product.*"
+              + " identity fields to a Netflix HDR-certified model while leaving the real hardware"
+              + " Widevine L1 TEE session untouched. Takes effect on the next Netflix launch—no"
+              + " reboot needed.",
+          "Requires Widevine L1 (keep the bootloader locked) and Netflix in Ember's Vector scope."
+              + " After switching presets, clear Netflix app data and sign in again so Netflix"
+              + " requests a fresh ESN and deviceConfig. Server acceptance depends on how Netflix"
+              + " pairs the spoofed model with this device's Widevine systemId; if Widevine drops"
+              + " or playback fails, switch back to Off and clear Netflix data.");
+
   public String id() {
     return "display";
   }
@@ -35,7 +55,7 @@ public final class DisplayFeature implements Feature {
   }
 
   public String description() {
-    return "Choose the screen refresh rate for each app.";
+    return "Per-app refresh rate, Netflix HDR identity and animation speed.";
   }
 
   public int icon() {
@@ -43,7 +63,7 @@ public final class DisplayFeature implements Feature {
   }
 
   public List<Fix> fixes() {
-    return Collections.singletonList(REFRESH);
+    return Arrays.asList(REFRESH, NETFLIX_HDR);
   }
 
   public List<Requirement> requirements() {
@@ -97,10 +117,149 @@ public final class DisplayFeature implements Feature {
   }
 
   public List<DashboardControl> dashboard(Context c, FeatureHost h) {
-    return Collections.singletonList(
+    return Arrays.asList(
         DashboardControl.link(
                 "Per-app refresh rate", "Adaptive, 60, 120 or 144 Hz, chosen per app.", "apps")
-            .fixes(REFRESH));
+            .fixes(REFRESH),
+        DashboardControl.link(
+                "Netflix HDR",
+                "Per-app device identity spoof inside Netflix for HDR10 / Dolby Vision.",
+                "display")
+            .fixes(NETFLIX_HDR));
+  }
+
+  private static void renderNetflixHdr(
+      Context c,
+      LinearLayout box,
+      NetflixHdrRepository.Status st,
+      NetflixHdrRepository repo,
+      FeatureHost h,
+      Runnable reload) {
+    box.removeAllViews();
+    Views.statusRow(
+        box,
+        "Active preset",
+        st.enabled() ? Boolean.TRUE : null,
+        NetflixHdrSettings.labelFor(st.presetId));
+    Views.statusRow(
+        box,
+        "Netflix app",
+        st.netflixInstalled,
+        st.netflixInstalled ? "Installed" : "Not installed");
+    Views.statusRow(
+        box,
+        "Vector scope (Netflix)",
+        st.inVectorScope == null ? null : st.vectorReady(),
+        st.inVectorScope == null
+            ? "Unknown"
+            : st.vectorReady()
+                ? "Ready"
+                : !"enabled".equals(st.emberModule) ? "Ember off in Vector" : "Netflix not ticked");
+    String drmLabel =
+        st.cryptoProvider.isEmpty()
+            ? "Not read yet (open Netflix once)"
+            : st.cryptoProvider + (st.systemId.isEmpty() ? "" : " (ID " + st.systemId + ")");
+    Views.statusRow(
+        box,
+        "Netflix Widevine",
+        st.cryptoProvider.isEmpty() ? null : st.widevineL1(),
+        drmLabel);
+    Views.statusRow(
+        box,
+        "Server HDR flag",
+        st.deviceConfig.isEmpty() ? null : st.hasHdrFlag(),
+        st.deviceConfig.isEmpty()
+            ? "Not read yet"
+            : st.hasHdrFlag() ? "Present in deviceConfig" : "Absent in deviceConfig");
+    if (!st.esnPrefix.isEmpty()) Views.caption(box, "Observed ESN: " + st.esnPrefix);
+    if (!st.lastHookLine.isEmpty()) Views.caption(box, "Vector log: " + st.lastHookLine);
+
+    if (st.netflixInstalled && !st.vectorReady()) {
+      Views.primaryButton(
+          Views.actions(box),
+          "Add Netflix to Vector scope",
+          () ->
+              h.task(
+                  "Updating Vector scope",
+                  repo::enableVectorScope,
+                  msg -> {
+                    h.message(msg);
+                    reload.run();
+                  }));
+    }
+
+    Views.heading(box, "Device preset");
+    Views.caption(
+        box,
+        "Applies only inside Netflix. No reboot needed—picking a preset stops Netflix so its next"
+            + " launch uses the new identity.");
+
+    // Off button on its own row, then presets in rows of 2 for readability.
+    List<String[]> choices = new ArrayList<>();
+    choices.add(new String[] {NetflixHdrSettings.OFF, "Off (stock)"});
+    for (NetflixHdrSettings.Profile p : NetflixHdrSettings.PROFILES)
+      choices.add(new String[] {p.id, p.label});
+
+    for (int i = 0; i < choices.size(); i += 2) {
+      LinearLayout row = Views.actions(box);
+      for (int j = i; j < Math.min(i + 2, choices.size()); j++) {
+        String id = choices.get(j)[0];
+        String label = choices.get(j)[1];
+        boolean selected = id.equals(st.presetId);
+        Runnable pick =
+            () ->
+                h.task(
+                    "Saving Netflix HDR preset",
+                    () -> repo.setPreset(id),
+                    msg -> {
+                      h.message(msg);
+                      reload.run();
+                    });
+        if (selected) Views.primaryButton(row, "✓ " + label, pick);
+        else Views.button(row, label, pick);
+      }
+    }
+
+    NetflixHdrSettings.Profile active = NetflixHdrSettings.profileFor(st.presetId);
+    if (active != null) {
+      Views.caption(
+          box,
+          active.label
+              + ": "
+              + active.manufacturer
+              + " / "
+              + active.model
+              + " ("
+              + active.device
+              + ") — "
+              + active.note
+              + ".");
+    }
+
+    if (st.netflixInstalled) {
+      LinearLayout footer = Views.actions(box);
+      Views.dangerButton(
+          footer,
+          "Clear Netflix data",
+          () ->
+              new AlertDialog.Builder(c)
+                  .setTitle("Clear Netflix data?")
+                  .setMessage(
+                      "This signs you out of Netflix and clears downloads so Netflix generates a"
+                          + " fresh ESN and downloads a new deviceConfig with the selected preset.")
+                  .setPositiveButton(
+                      "Clear data",
+                      (d, w) ->
+                          h.task(
+                              "Clearing Netflix data",
+                              repo::clearNetflixData,
+                              msg -> {
+                                h.message(msg);
+                                reload.run();
+                              }))
+                  .setNegativeButton("Cancel", null)
+                  .show());
+    }
   }
 
   private static void renderAnimation(
@@ -139,12 +298,29 @@ public final class DisplayFeature implements Feature {
   public View createPage(Context c, FeatureHost h) {
     LinearLayout l = Views.page(c);
     DisplayRepository repo = new DisplayRepository(h.root());
+    NetflixHdrRepository netflixRepo = new NetflixHdrRepository(h.root());
     TextView[] status = new TextView[1];
+    Runnable[] readNetflix = new Runnable[1];
     Runnable read =
-        () -> h.task("Reading display state", repo::inspect, out -> status[0].setText(out.trim()));
+        () -> {
+          h.task("Reading display state", repo::inspect, out -> status[0].setText(out.trim()));
+          if (readNetflix[0] != null) readNetflix[0].run();
+        };
     Views.header(l, title(), description(), read);
     LinearLayout card = Views.fixCard(l, REFRESH);
     Views.primaryButton(Views.actions(card), "Choose apps", () -> h.openFeature("apps"));
+
+    LinearLayout netflixCard = Views.fixCard(l, NETFLIX_HDR);
+    LinearLayout netflixState = new LinearLayout(c);
+    netflixState.setOrientation(LinearLayout.VERTICAL);
+    netflixCard.addView(netflixState);
+    readNetflix[0] =
+        () ->
+            h.task(
+                "Reading Netflix HDR state",
+                netflixRepo::read,
+                st -> renderNetflixHdr(c, netflixState, st, netflixRepo, h, readNetflix[0]));
+    readNetflix[0].run();
 
     LinearLayout setup = Views.card(l);
     Views.title(setup, "One-time setup");

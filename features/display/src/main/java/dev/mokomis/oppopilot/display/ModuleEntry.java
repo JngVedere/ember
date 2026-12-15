@@ -37,6 +37,38 @@ public final class ModuleEntry extends XposedModule {
     installHook(param.getClassLoader());
   }
 
+  @Override
+  public void onPackageReady(PackageReadyParam param) {
+    if (!param.isFirstPackage()) return;
+    if (!NetflixHdrSettings.NETFLIX_PACKAGE.equals(param.getPackageName())) return;
+    if (!Firmware.MODEL.equals(android.os.Build.MODEL)
+        || !Firmware.supported(android.os.Build.VERSION.SDK_INT, colorOs())) {
+      note(Log.INFO, "Unsupported device; Netflix HDR spoof skipped", null);
+      return;
+    }
+    String raw = systemProperty(NetflixHdrSettings.PROP);
+    NetflixHdrSettings.Profile profile = NetflixHdrSettings.profileFor(raw);
+    if (profile == null) {
+      note(Log.INFO, "Netflix HDR spoof off", null);
+      return;
+    }
+    NetflixSpoof.install(
+        this,
+        param.getClassLoader(),
+        profile,
+        new NetflixSpoof.Logger() {
+          @Override
+          public void info(String message) {
+            note(Log.INFO, message, null);
+          }
+
+          @Override
+          public void error(String message, Throwable t) {
+            note(Log.ERROR, message, t);
+          }
+        });
+  }
+
   private synchronized void installHook(ClassLoader loader) {
     note(
         Log.INFO,
@@ -110,12 +142,16 @@ public final class ModuleEntry extends XposedModule {
 
   /** ColorOS version string, checked with the same rule as the setup checklist and Shell. */
   private static String colorOs() {
+    return systemProperty("ro.build.version.oplusrom");
+  }
+
+  private static String systemProperty(String key) {
     try {
-      Object rom =
+      Object val =
           Class.forName("android.os.SystemProperties")
               .getMethod("get", String.class)
-              .invoke(null, "ro.build.version.oplusrom");
-      return String.valueOf(rom);
+              .invoke(null, key);
+      return val == null ? "" : String.valueOf(val);
     } catch (Throwable t) {
       return "";
     }
