@@ -3,18 +3,25 @@ package dev.mokomis.oppopilot;
 
 import android.app.*;
 import android.content.Context;
+import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.database.Cursor;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
 import android.view.*;
 import android.widget.*;
 import dev.mokomis.oppopilot.core.*;
 import dev.mokomis.oppopilot.core.R.color;
+import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
 
 /** Navigation and operation hosting only. Device behavior lives in feature modules. */
 public final class MainActivity extends Activity implements FeatureHost {
+  private static final int REQ_PICK_FILE = 4101;
+  private static final long MAX_PICKED_BYTES = 48L * 1024 * 1024;
   private final RootExecutor root = new RootExecutor();
   private final ExecutorService worker = Executors.newSingleThreadExecutor();
   private final List<Feature> features = FeatureRegistry.all();
@@ -30,6 +37,7 @@ public final class MainActivity extends Activity implements FeatureHost {
   private LinearLayout rebootBanner;
   private TextView rebootBannerText;
   private final List<View> rebootBadges = new ArrayList<>();
+  private Consumer<PickedFile> pendingFilePick;
 
   @Override
   protected void attachBaseContext(Context base) {
@@ -542,6 +550,62 @@ public final class MainActivity extends Activity implements FeatureHost {
 
   public void message(String text) {
     Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+  }
+
+  @Override
+  public void pickFile(Consumer<PickedFile> onPicked) {
+    if (busy || onPicked == null) return;
+    pendingFilePick = onPicked;
+    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+    intent.addCategory(Intent.CATEGORY_OPENABLE);
+    intent.setType("*/*");
+    try {
+      startActivityForResult(intent, REQ_PICK_FILE);
+    } catch (Exception e) {
+      pendingFilePick = null;
+      message("No file picker available.");
+    }
+  }
+
+  @Override
+  protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+    super.onActivityResult(requestCode, resultCode, data);
+    if (requestCode != REQ_PICK_FILE) return;
+    Consumer<PickedFile> cb = pendingFilePick;
+    pendingFilePick = null;
+    if (cb == null || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+    Uri uri = data.getData();
+    task(
+        "Reading chosen file",
+        () -> copyPickedFile(uri),
+        cb);
+  }
+
+  private PickedFile copyPickedFile(Uri uri) throws IOException {
+    String name = "font.ttf";
+    try (Cursor c = getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+      if (c != null && c.moveToFirst() && c.getString(0) != null && !c.getString(0).trim().isEmpty()) {
+        name = c.getString(0).trim();
+      }
+    } catch (Exception ignored) {
+    }
+    File out = new File(getCacheDir(), "picked_font.bin");
+    long total = 0;
+    try (InputStream in = getContentResolver().openInputStream(uri);
+        OutputStream os = new FileOutputStream(out)) {
+      if (in == null) throw new IOException("Could not open the chosen file.");
+      byte[] buf = new byte[16384];
+      int n;
+      while ((n = in.read(buf)) > 0) {
+        total += n;
+        if (total > MAX_PICKED_BYTES) {
+          throw new IOException("Font file is larger than 48 MB.");
+        }
+        os.write(buf, 0, n);
+      }
+    }
+    if (total == 0) throw new IOException("The chosen file is empty.");
+    return new PickedFile(name, out);
   }
 
   @Override

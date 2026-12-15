@@ -3,6 +3,7 @@ package dev.mokomis.oppopilot.display;
 
 import android.app.AlertDialog;
 import android.content.Context;
+import android.graphics.Typeface;
 import android.view.View;
 import android.widget.*;
 import dev.mokomis.oppopilot.core.*;
@@ -46,6 +47,24 @@ public final class DisplayFeature implements Feature {
               + " pairs the spoofed model with this device's Widevine systemId; if Widevine drops"
               + " or playback fails, switch back to Off and clear Netflix data.");
 
+  public static final Fix SYSTEM_FONT =
+      new Fix(
+          "display.font",
+          "System font",
+          "ColorOS restricts custom Korean/Latin fonts to its Theme Store, and standard Magisk"
+              + " font modules don't mount under temporary root.",
+          "ColorOS 17 maps Korean text to NotoSansCJK-Regular.ttc (index 1) across four font XML"
+              + " files and uses Roboto/SysSans for Latin text. Replacing NotoSansCJK directly with"
+              + " a single TTF breaks Korean glyphs, and early-boot overlay modules don't run when"
+              + " KernelSU is late-loaded.",
+          "Ember inspects the chosen .ttf/.otf file (format, variable axes and Korean/Latin"
+              + " coverage), patches copies of the stock font XMLs cleanly (preserving emoji,"
+              + " Japanese, Chinese and serif fallbacks), and bind-mounts them over /system without"
+              + " modifying any read-only partition. A single soft reboot applies it system-wide.",
+          "Leaves /system untouched (safe for Widevine L1 and OTA). A real reboot automatically"
+              + " returns to stock fonts, so a bad font cannot bootloop the tablet—use Re-apply"
+              + " saved font after re-rooting.");
+
   public String id() {
     return "display";
   }
@@ -55,7 +74,7 @@ public final class DisplayFeature implements Feature {
   }
 
   public String description() {
-    return "Per-app refresh rate, Netflix HDR identity and animation speed.";
+    return "Per-app refresh rate, Netflix HDR identity, system font and animation speed.";
   }
 
   public int icon() {
@@ -63,7 +82,7 @@ public final class DisplayFeature implements Feature {
   }
 
   public List<Fix> fixes() {
-    return Arrays.asList(REFRESH, NETFLIX_HDR);
+    return Arrays.asList(REFRESH, NETFLIX_HDR, SYSTEM_FONT);
   }
 
   public List<Requirement> requirements() {
@@ -125,7 +144,12 @@ public final class DisplayFeature implements Feature {
                 "Netflix HDR",
                 "Per-app device identity spoof inside Netflix for HDR10 / Dolby Vision.",
                 "display")
-            .fixes(NETFLIX_HDR));
+            .fixes(NETFLIX_HDR),
+        DashboardControl.link(
+                "System font",
+                "Apply a custom .ttf/.otf font safely via bind mounts and soft reboot.",
+                "display")
+            .fixes(SYSTEM_FONT));
   }
 
   private static void renderNetflixHdr(
@@ -262,6 +286,171 @@ public final class DisplayFeature implements Feature {
     }
   }
 
+  private static final class PendingFont {
+    PickedFile picked;
+    FontInspector.Info info;
+    String scope = FontInspector.SCOPE_ALL;
+    String error;
+  }
+
+  private static void renderSystemFont(
+      Context c,
+      LinearLayout box,
+      SystemFontRepository.Status st,
+      PendingFont pending,
+      SystemFontRepository repo,
+      FeatureHost h,
+      Runnable reload) {
+    box.removeAllViews();
+    Views.statusRow(
+        box,
+        "Current state",
+        st.mounted() ? Boolean.TRUE : null,
+        st.mounted() ? "Mounted (" + st.activeMountCount + " files)" : "Stock");
+    if (st.hasSavedFont && !st.savedName.isEmpty()) {
+      Views.statusRow(
+          box,
+          "Saved font",
+          st.mounted() ? Boolean.TRUE : null,
+          st.savedName + " · " + FontInspector.scopeLabel(st.savedScope));
+      if (!st.savedSummary.isEmpty()) Views.caption(box, st.savedSummary);
+    }
+    if (st.lastStatus.startsWith("error:")) {
+      Views.callout(box, Views.Tone.DANGER, "Last font operation failed", st.lastStatus);
+    }
+
+    if (pending.error != null) {
+      Views.callout(box, Views.Tone.WARNING, "Font file not usable", pending.error);
+    }
+
+    if (pending.picked != null && pending.info != null) {
+      Views.heading(box, "Selected: " + pending.picked.displayName);
+      Views.caption(box, pending.info.summary());
+      TextView preview = Views.output(box, "다람쥐 헌 쳇바퀴에 타고파\nThe quick brown fox jumps 0123456789");
+      preview.setTextSize(Views.HEADING);
+      try {
+        Typeface tf = Typeface.createFromFile(pending.picked.file);
+        preview.setTypeface(tf);
+      } catch (Throwable ignored) {
+      }
+
+      Views.caption(box, "Apply scope:");
+      LinearLayout scopeRow = Views.actions(box);
+      for (String sc :
+          new String[] {
+            FontInspector.SCOPE_ALL, FontInspector.SCOPE_KOREAN, FontInspector.SCOPE_LATIN
+          }) {
+        boolean on = sc.equals(pending.scope);
+        String label = FontInspector.scopeLabel(sc);
+        Runnable pickScope =
+            () -> {
+              pending.scope = sc;
+              renderSystemFont(c, box, st, pending, repo, h, reload);
+            };
+        if (on) Views.primaryButton(scopeRow, "✓ " + label, pickScope);
+        else Views.button(scopeRow, label, pickScope);
+      }
+    }
+
+    LinearLayout row = Views.actions(box);
+    Views.button(
+        row,
+        pending.picked == null ? "Choose font (.ttf / .otf)" : "Choose another font",
+        () ->
+            h.pickFile(
+                picked -> {
+                  pending.picked = picked;
+                  pending.info = null;
+                  pending.error = null;
+                  try {
+                    FontInspector.Info info = FontInspector.inspect(picked.file);
+                    pending.info = info;
+                    if (info.hasKorean && info.hasLatin) pending.scope = FontInspector.SCOPE_ALL;
+                    else if (info.hasKorean) pending.scope = FontInspector.SCOPE_KOREAN;
+                    else if (info.hasLatin) pending.scope = FontInspector.SCOPE_LATIN;
+                  } catch (Exception e) {
+                    pending.error = e.getMessage() == null ? e.toString() : e.getMessage();
+                  }
+                  renderSystemFont(c, box, st, pending, repo, h, reload);
+                }));
+
+    if (pending.picked != null && pending.info != null) {
+      Views.primaryButton(
+          row,
+          "Apply font",
+          () -> {
+            try {
+              FontInspector.checkCompatibility(pending.info, pending.scope);
+            } catch (IllegalArgumentException e) {
+              h.message(e.getMessage());
+              return;
+            }
+            h.confirm(
+                "Apply system font?",
+                "Mount "
+                    + pending.picked.displayName
+                    + " ("
+                    + FontInspector.scopeLabel(pending.scope)
+                    + ") over system fonts without modifying /system.\n\n"
+                    + "A soft reboot is required to load the new font. A real reboot always"
+                    + " restores stock fonts.",
+                "Apply",
+                () ->
+                    h.task(
+                        "Mounting system font",
+                        () ->
+                            repo.apply(
+                                pending.picked.file,
+                                pending.picked.displayName,
+                                pending.info,
+                                pending.scope),
+                        msg -> {
+                          h.message(msg);
+                          h.softRebootPending("System font");
+                          reload.run();
+                        }));
+          });
+    } else if (st.hasSavedFont && !st.mounted()) {
+      Views.primaryButton(
+          row,
+          "Re-apply saved font",
+          () ->
+              h.task(
+                  "Re-mounting saved font",
+                  repo::reapplySaved,
+                  msg -> {
+                    h.message(msg);
+                    h.softRebootPending("System font");
+                    reload.run();
+                  }));
+    }
+
+    if (st.mounted() || st.hasSavedFont) {
+      LinearLayout restoreRow = Views.actions(box);
+      Views.dangerButton(
+          restoreRow,
+          "Restore stock font",
+          () ->
+              h.confirm(
+                  "Restore stock font?",
+                  "Unmounts custom font bindings and clears the saved font copy. Soft reboot"
+                      + " afterwards to return every app to stock fonts.",
+                  "Restore",
+                  () ->
+                      h.task(
+                          "Restoring stock font",
+                          () -> repo.restore(true),
+                          msg -> {
+                            pending.picked = null;
+                            pending.info = null;
+                            pending.error = null;
+                            h.message(msg);
+                            h.softRebootPending("Stock font");
+                            reload.run();
+                          })));
+    }
+  }
+
   private static void renderAnimation(
       LinearLayout box, Map<String, String> scales, DisplayRepository repo, FeatureHost h, Runnable reload) {
     box.removeAllViews();
@@ -295,18 +484,36 @@ public final class DisplayFeature implements Feature {
             + " Google Integrations to match.");
   }
 
+  private static final class DisplaySnapshot {
+    final String inspect;
+    final Map<String, String> scales;
+    final NetflixHdrRepository.Status netflix;
+    final SystemFontRepository.Status font;
+
+    DisplaySnapshot(
+        String inspect,
+        Map<String, String> scales,
+        NetflixHdrRepository.Status netflix,
+        SystemFontRepository.Status font) {
+      this.inspect = inspect;
+      this.scales = scales;
+      this.netflix = netflix;
+      this.font = font;
+    }
+  }
+
   public View createPage(Context c, FeatureHost h) {
     LinearLayout l = Views.page(c);
     DisplayRepository repo = new DisplayRepository(h.root());
     NetflixHdrRepository netflixRepo = new NetflixHdrRepository(h.root());
+    SystemFontRepository fontRepo = new SystemFontRepository(h.root(), new AndroidAssets(c));
+    PendingFont pendingFont = new PendingFont();
     TextView[] status = new TextView[1];
-    Runnable[] readNetflix = new Runnable[1];
-    Runnable read =
-        () -> {
-          h.task("Reading display state", repo::inspect, out -> status[0].setText(out.trim()));
-          if (readNetflix[0] != null) readNetflix[0].run();
-        };
-    Views.header(l, title(), description(), read);
+    Runnable[] readAll = new Runnable[1];
+
+    Views.header(l, title(), description(), () -> {
+      if (readAll[0] != null) readAll[0].run();
+    });
     LinearLayout card = Views.fixCard(l, REFRESH);
     Views.primaryButton(Views.actions(card), "Choose apps", () -> h.openFeature("apps"));
 
@@ -314,13 +521,11 @@ public final class DisplayFeature implements Feature {
     LinearLayout netflixState = new LinearLayout(c);
     netflixState.setOrientation(LinearLayout.VERTICAL);
     netflixCard.addView(netflixState);
-    readNetflix[0] =
-        () ->
-            h.task(
-                "Reading Netflix HDR state",
-                netflixRepo::read,
-                st -> renderNetflixHdr(c, netflixState, st, netflixRepo, h, readNetflix[0]));
-    readNetflix[0].run();
+
+    LinearLayout fontCard = Views.fixCard(l, SYSTEM_FONT);
+    LinearLayout fontState = new LinearLayout(c);
+    fontState.setOrientation(LinearLayout.VERTICAL);
+    fontCard.addView(fontState);
 
     LinearLayout setup = Views.card(l);
     Views.title(setup, "One-time setup");
@@ -346,14 +551,6 @@ public final class DisplayFeature implements Feature {
     LinearLayout animState = new LinearLayout(c);
     animState.setOrientation(LinearLayout.VERTICAL);
     anim.addView(animState);
-    Runnable[] readAnim = new Runnable[1];
-    readAnim[0] =
-        () ->
-            h.task(
-                "Reading animation speed",
-                repo::animationScales,
-                scales -> renderAnimation(animState, scales, repo, h, readAnim[0]));
-    readAnim[0].run();
 
     LinearLayout state = Views.card(l);
     Views.title(state, "What's running now");
@@ -362,7 +559,40 @@ public final class DisplayFeature implements Feature {
         "Installed modules and the display's current mode. A module being present doesn't prove"
             + " the hook loaded; compare the active rate with an app you've set.");
     status[0] = Views.output(state, "Not read yet.");
-    read.run();
+
+    Runnable reloadNetflix =
+        () ->
+            h.task(
+                "Reading Netflix HDR state",
+                netflixRepo::read,
+                st -> renderNetflixHdr(c, netflixState, st, netflixRepo, h, readAll[0]));
+    Runnable reloadFont =
+        () ->
+            h.task(
+                "Reading system font state",
+                fontRepo::read,
+                st -> renderSystemFont(c, fontState, st, pendingFont, fontRepo, h, readAll[0]));
+    Runnable reloadAnim =
+        () ->
+            h.task(
+                "Reading animation speed",
+                repo::animationScales,
+                scales -> renderAnimation(animState, scales, repo, h, readAll[0]));
+
+    readAll[0] =
+        () ->
+            h.task(
+                "Reading display state",
+                () ->
+                    new DisplaySnapshot(
+                        repo.inspect(), repo.animationScales(), netflixRepo.read(), fontRepo.read()),
+                snap -> {
+                  status[0].setText(snap.inspect.trim());
+                  renderAnimation(animState, snap.scales, repo, h, reloadAnim);
+                  renderNetflixHdr(c, netflixState, snap.netflix, netflixRepo, h, reloadNetflix);
+                  renderSystemFont(c, fontState, snap.font, pendingFont, fontRepo, h, reloadFont);
+                });
+    readAll[0].run();
     return Views.scroll(l);
   }
 }

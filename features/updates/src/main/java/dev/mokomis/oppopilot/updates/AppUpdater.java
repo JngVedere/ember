@@ -78,7 +78,7 @@ public final class AppUpdater {
   public static AppUpdate.Release cached(Context c) {
     SharedPreferences p = prefs(c);
     String v = p.getString("version", null), apkUrl = p.getString("apkUrl", null);
-    if (v == null || apkUrl == null) return null;
+    if (v == null || apkUrl == null || !apkUrl.contains("/" + AppUpdate.REPO + "/")) return null;
     String sha = p.getString("shaUrl", "");
     return new AppUpdate.Release(
         p.getString("tag", "v" + v), v, p.getString("notes", ""), apkUrl, sha.isEmpty() ? null : sha,

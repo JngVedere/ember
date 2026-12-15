@@ -20,8 +20,14 @@ public final class AppUpdateTest {
     check(!AppUpdate.isNewer("1.2.3", "1.2.3-cos17"), "suffix ignored, equal");
     check(AppUpdate.isNewer("v1.2.3", "v1.2.4"), "leading v tolerated");
 
+    // Locked update repository.
+    check(AppUpdate.REPO.equals("wolfdate25/ember"), "repo locked to wolfdate25/ember");
+    check(
+        AppUpdate.LATEST_API.equals("https://api.github.com/repos/wolfdate25/ember/releases/latest"),
+        "latest api matches fork repo");
+
     // Asset-URL allowlist: only GitHub hosts.
-    check(AppUpdate.isGithubDownload("https://github.com/okpossibility-oss/ember/releases/download/v1.2.3/Ember-1.2.3.apk"), "github.com ok");
+    check(AppUpdate.isGithubDownload("https://github.com/wolfdate25/ember/releases/download/v1.2.8/Ember-1.2.8.apk"), "github.com ok");
     check(AppUpdate.isGithubDownload("https://objects.githubusercontent.com/x/y"), "objects host ok");
     check(!AppUpdate.isGithubDownload("https://evil.example.com/Ember-9.9.9.apk"), "foreign host rejected");
     check(!AppUpdate.isGithubDownload("http://github.com/x.apk"), "non-https rejected");
@@ -30,8 +36,8 @@ public final class AppUpdateTest {
     String json =
         "{\"tag_name\":\"v1.2.3\",\"name\":\"Ember 1.2.3\",\"body\":\"Line one\\nLine two \\\"q\\\"\","
             + "\"assets\":["
-            + "{\"name\":\"Ember-1.2.3.apk\",\"browser_download_url\":\"https://github.com/okpossibility-oss/ember/releases/download/v1.2.3/Ember-1.2.3.apk\"},"
-            + "{\"name\":\"Ember-1.2.3.apk.sha256\",\"browser_download_url\":\"https://github.com/okpossibility-oss/ember/releases/download/v1.2.3/Ember-1.2.3.apk.sha256\"}"
+            + "{\"name\":\"Ember-1.2.3.apk\",\"browser_download_url\":\"https://github.com/wolfdate25/ember/releases/download/v1.2.3/Ember-1.2.3.apk\"},"
+            + "{\"name\":\"Ember-1.2.3.apk.sha256\",\"browser_download_url\":\"https://github.com/wolfdate25/ember/releases/download/v1.2.3/Ember-1.2.3.apk.sha256\"}"
             + "]}";
     AppUpdate.Release r = AppUpdate.parse(json);
     check(r != null, "parsed");

@@ -23,7 +23,7 @@ val signStoreFile = signStorePath?.let { file(it) }?.takeIf { it.isFile }
 android {
  namespace = "dev.mokomis.oppopilot"
  compileSdk = 36
- defaultConfig { applicationId = "dev.mokomis.oppopilot"; versionCode = 13; versionName = "1.2.8"; minSdk = 31; targetSdk = 36 }
+ defaultConfig { applicationId = "dev.mokomis.oppopilot"; versionCode = 14; versionName = "1.2.9"; minSdk = 31; targetSdk = 36 }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  if (signStoreFile != null && !signPass.isNullOrEmpty()) {
   signingConfigs {

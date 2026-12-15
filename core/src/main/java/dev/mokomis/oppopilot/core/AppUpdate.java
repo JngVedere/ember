@@ -12,7 +12,7 @@ public final class AppUpdate {
   private AppUpdate() {}
 
   /** The one repository updates ever come from. Not user-configurable, by design. */
-  public static final String REPO = "okpossibility-oss/ember";
+  public static final String REPO = "wolfdate25/ember";
   public static final String LATEST_API =
       "https://api.github.com/repos/" + REPO + "/releases/latest";
 

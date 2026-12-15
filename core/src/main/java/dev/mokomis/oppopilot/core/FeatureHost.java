@@ -28,4 +28,7 @@ public interface FeatureHost {
    * changed before a single soft reboot. Never reboots by itself. Safe to call from any thread.
    */
   default void softRebootPending(String reason) {}
+
+  /** Opens Android's document picker and copies the chosen file into Ember's private cache. */
+  default void pickFile(Consumer<PickedFile> onPicked) {}
 }
