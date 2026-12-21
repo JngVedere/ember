@@ -51,17 +51,19 @@ public final class GoogleModuleEntry extends XposedModule {
     boolean cts = HookEnv.on(GoogleSettings.CTS);
     boolean corner = HookEnv.on(GoogleSettings.CORNER_ASSIST);
     boolean power = HookEnv.on(GoogleSettings.POWER_KEY);
-    if (!cts && !corner && !power) return;
     ClassLoader cl = param.getClassLoader();
     switch (param.getPackageName()) {
       case "com.android.systemui":
-        run(
-            "SystemUI",
-            () -> {
-              if (SystemUiHooks.install(cl)) HookEnv.info("Google integrations ready in systemui");
-            });
+        run("Global search (SystemUI)", () -> GlobalSearchHooks.install(cl));
+        if (cts || corner || power)
+          run(
+              "SystemUI",
+              () -> {
+                if (SystemUiHooks.install(cl)) HookEnv.info("Google integrations ready in systemui");
+              });
         break;
       case "com.android.launcher":
+        run("Global search (launcher)", () -> GlobalSearchHooks.install(cl));
         if (cts || corner)
           run(
               "launcher",

@@ -2,9 +2,11 @@
 package dev.mokomis.oppopilot.google;
 
 import android.content.Context;
+import android.content.Intent;
 import android.view.View;
 import android.widget.*;
 import dev.mokomis.oppopilot.core.*;
+import dev.mokomis.oppopilot.google.search.QuickSearchActivity;
 import java.util.*;
 
 /**
@@ -99,6 +101,22 @@ public final class GoogleFeature implements Feature {
               + " can still disable them.",
           "Only covers the two OPPO store package names." + CAVEAT_RESTART);
 
+  public static final Fix GLOBAL_SEARCH =
+      new Fix(
+          "google.globalsearch",
+          "Replace Global Search",
+          "Swiping down on the home screen or tapping the dock search opens China-only HeyTap"
+              + " Global Search.",
+          "ColorOS China routes home swipe-down and dock search intents to"
+              + " com.heytap.quicksearchbox, which shows Chinese web recommendations and ads.",
+          "Inside System Launcher and SystemUI (through Vector), Ember intercepts Global Search"
+              + " and gs:// search launches and opens Ember's built-in Quick Search (Korean"
+              + " Choseong app search, calculator, settings shortcuts and Google/Naver/YouTube"
+              + " web search) or another installed search app instead. Switching targets restarts"
+              + " the launcher immediately—no soft reboot needed once hooks are loaded.",
+          "Needs Ember enabled in Vector with System Launcher in scope. You can keep"
+              + " com.heytap.quicksearchbox suspended.");
+
   public String id() {
     return "google";
   }
@@ -108,7 +126,8 @@ public final class GoogleFeature implements Feature {
   }
 
   public String description() {
-    return "Circle to Search, corner swipe, \"Hey Google\" and the assistant on China ColorOS.";
+    return "Circle to Search, Global Search redirect, corner swipe, \"Hey Google\" and the"
+        + " assistant on China ColorOS.";
   }
 
   public int icon() {
@@ -116,7 +135,7 @@ public final class GoogleFeature implements Feature {
   }
 
   public List<Fix> fixes() {
-    return Arrays.asList(CTS, CORNER_ASSIST, HOTWORD, POWER_KEY, GUARD);
+    return Arrays.asList(CTS, GLOBAL_SEARCH, CORNER_ASSIST, HOTWORD, POWER_KEY, GUARD);
   }
 
   public List<Requirement> requirements() {
@@ -212,14 +231,29 @@ public final class GoogleFeature implements Feature {
     return out;
   }
 
+  private static final class GoogleSnapshot {
+    final GoogleRepository.Status google;
+    final GlobalSearchRepository.Status search;
+
+    GoogleSnapshot(GoogleRepository.Status google, GlobalSearchRepository.Status search) {
+      this.google = google;
+      this.search = search;
+    }
+  }
+
   public View createPage(Context c, FeatureHost h) {
     LinearLayout page = Views.page(c);
     GoogleRepository repo = new GoogleRepository(h.root());
+    GlobalSearchRepository searchRepo = new GlobalSearchRepository(h.root());
     LinearLayout body = new LinearLayout(c);
     body.setOrientation(LinearLayout.VERTICAL);
     Runnable[] refresh = new Runnable[1];
     refresh[0] =
-        () -> h.task("Reading Google integrations", repo::read, s -> render(body, s, repo, h, refresh[0]));
+        () ->
+            h.task(
+                "Reading Google integrations",
+                () -> new GoogleSnapshot(repo.read(), searchRepo.read()),
+                snap -> render(body, snap.google, snap.search, repo, searchRepo, h, refresh[0]));
     Views.header(page, title(), description(), refresh[0]);
     page.addView(body);
     refresh[0].run();
@@ -227,9 +261,17 @@ public final class GoogleFeature implements Feature {
   }
 
   private void render(
-      LinearLayout body, GoogleRepository.Status s, GoogleRepository repo, FeatureHost h, Runnable refresh) {
+      LinearLayout body,
+      GoogleRepository.Status s,
+      GlobalSearchRepository.Status gs,
+      GoogleRepository repo,
+      GlobalSearchRepository searchRepo,
+      FeatureHost h,
+      Runnable refresh) {
     body.removeAllViews();
     migration(body, s, repo, h, refresh);
+
+    renderGlobalSearch(Views.fixCard(body, GLOBAL_SEARCH), gs, searchRepo, h, refresh);
 
     LinearLayout cts = Views.fixCard(body, CTS);
     toggle(cts, s, repo, h, refresh, GoogleSettings.CTS, "Circle to Search on the gesture bar",
@@ -504,5 +546,64 @@ public final class GoogleFeature implements Feature {
     boolean listed = false;
     for (int v : options) listed |= v == current;
     if (!listed) Views.caption(card, "Currently " + current + " ms (imported).");
+  }
+
+  private static void renderGlobalSearch(
+      LinearLayout card,
+      GlobalSearchRepository.Status gs,
+      GlobalSearchRepository repo,
+      FeatureHost h,
+      Runnable refresh) {
+    Views.statusRow(
+        card,
+        "Redirect target",
+        gs.enabled() ? Boolean.TRUE : null,
+        GlobalSearchSettings.labelFor(gs.targetPkg));
+    Views.statusRow(
+        card,
+        "Launcher hook",
+        gs.hookLogged ? Boolean.TRUE : null,
+        gs.hookLogged ? "Loaded" : "Loads on next launcher restart");
+
+    List<String[]> choices = new ArrayList<>();
+    choices.add(new String[] {"", "Off (stock)"});
+    for (GlobalSearchSettings.Candidate cand : GlobalSearchSettings.CANDIDATES) {
+      if (GlobalSearchSettings.BUILTIN_PKG.equals(cand.pkg)
+          || gs.installedCandidates.contains(cand.pkg)) {
+        choices.add(new String[] {cand.pkg, cand.label});
+      }
+    }
+    for (int i = 0; i < choices.size(); i += 2) {
+      LinearLayout row = Views.actions(card);
+      for (int j = i; j < Math.min(i + 2, choices.size()); j++) {
+        String pkg = choices.get(j)[0];
+        String label = choices.get(j)[1];
+        boolean on = pkg.equals(gs.targetPkg);
+        Runnable pick =
+            () ->
+                h.task(
+                    "Saving Global Search redirect",
+                    () -> repo.setTarget(pkg),
+                    msg -> {
+                      h.message(msg);
+                      refresh.run();
+                    });
+        if (on) Views.primaryButton(row, "✓ " + label, pick);
+        else Views.button(row, label, pick);
+      }
+    }
+    Views.button(
+        Views.actions(card),
+        "Open Quick Search",
+        () -> {
+          Context ctx = card.getContext();
+          Intent i = new Intent(ctx, QuickSearchActivity.class);
+          i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+          ctx.startActivity(i);
+        });
+    Views.caption(
+        card,
+        "Ember Quick Search is built in—no extra app needed. You can also add the \"Quick Search\""
+            + " Quick Settings tile from the notification shade.");
   }
 }

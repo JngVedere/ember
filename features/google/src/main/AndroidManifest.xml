@@ -3,4 +3,42 @@
   <package android:name="com.google.android.googlequicksearchbox"/>
   <package android:name="com.parallelc.coloroscts"/>
  </queries>
+ <application>
+  <activity
+      android:name="dev.mokomis.oppopilot.google.search.QuickSearchActivity"
+      android:label="Quick Search"
+      android:theme="@style/Theme.EmberQuickSearch"
+      android:exported="true"
+      android:excludeFromRecents="true"
+      android:launchMode="singleTask"
+      android:clearTaskOnLaunch="true"
+      android:stateNotNeeded="true"
+      android:taskAffinity="dev.mokomis.oppopilot.search"
+      android:windowSoftInputMode="stateAlwaysVisible|adjustResize">
+   <intent-filter>
+    <action android:name="android.search.action.GLOBAL_SEARCH"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+   </intent-filter>
+   <intent-filter>
+    <action android:name="android.search.action.DOCK_SEARCH"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+   </intent-filter>
+   <intent-filter>
+    <action android:name="android.intent.action.VIEW"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+    <category android:name="android.intent.category.BROWSABLE"/>
+    <data android:scheme="gs"/>
+   </intent-filter>
+  </activity>
+  <service
+      android:name="dev.mokomis.oppopilot.google.search.QuickSearchTileService"
+      android:exported="true"
+      android:icon="@drawable/gs_ic_search"
+      android:label="Quick Search"
+      android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+   <intent-filter>
+    <action android:name="android.service.quicksettings.action.QS_TILE"/>
+   </intent-filter>
+  </service>
+ </application>
 </manifest>

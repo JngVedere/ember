@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package dev.mokomis.oppopilot.stylus;
+
+import dev.mokomis.oppopilot.core.RootExecutor;
+import dev.mokomis.oppopilot.core.Shell;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+
+/**
+ * Manages OPD2515 stylus low-latency configuration:
+ *
+ * <ul>
+ *   <li>Touch scene XML ({@code /data/oplus/os/effecttouch/sys_touch_scene_config.xml}) backed up
+ *       under {@code /data/adb/oppopilot/stylus} before first edit, updated atomically with
+ *       original owner/mode/SELinux context preserved, followed by restarting {@code
+ *       com.oplus.gesture} so {@code EffectTouchService} reloads immediately without a soft reboot.
+ *   <li>Per-app hook flags ({@code persist.ember.stylus.p.<hash>}) read live by {@code
+ *       StylusModuleEntry} in {@code system_server} to apply {@code OPlusVSyncModulator} offset
+ *       ({@code -2.0 / +2.0}) and optional UAH event 157 boost.
+ *   <li>Optional UAH event 157 boost ({@code persist.ember.stylus.uah}), applied only while a
+ *       stylus-whitelisted app is in the foreground.
+ * </ul>
+ */
+public final class StylusRepository {
+  public static final String STOCK = "/odm/firmware/tp/ivy/vnd_touch_scene_config_main.xml";
+  public static final String DEST = "/data/oplus/os/effecttouch/sys_touch_scene_config.xml";
+  public static final String STATE = "/data/adb/oppopilot/stylus";
+
+  public static final class GlobalState {
+    public final boolean uahBoost;
+    public final int whitelistedCount;
+    public final boolean hasBackup;
+    public final boolean touchXmlPresent;
+
+    public GlobalState(
+        boolean uahBoost,
+        int whitelistedCount,
+        boolean hasBackup,
+        boolean touchXmlPresent) {
+      this.uahBoost = uahBoost;
+      this.whitelistedCount = whitelistedCount;
+      this.hasBackup = hasBackup;
+      this.touchXmlPresent = touchXmlPresent;
+    }
+  }
+
+  private final RootExecutor root;
+  private String currentXml;
+  private String currentHash;
+  private final Map<String, Boolean> propFlags = new HashMap<>();
+  private boolean loaded;
+
+  public StylusRepository(RootExecutor root) {
+    this.root = root;
+  }
+
+  static String hash(String value) throws Exception {
+    StringBuilder s = new StringBuilder();
+    for (byte b :
+        MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)))
+      s.append(String.format("%02x", b & 255));
+    return s.toString();
+  }
+
+  private static String guards() {
+    return Shell.guard()
+        + "S=" + STOCK + "\n"
+        + "D=" + DEST + "\n"
+        + "R=" + STATE + "\n"
+        + "[ ! -L \"$D\" ] && [ ! -L \"$R\" ] || fail 'Unsafe stylus config symlink'\n";
+  }
+
+  /** Loads current touch XML and {@code persist.ember.stylus.p.*} properties. */
+  public void load() throws Exception {
+    String out =
+        root.run(
+            guards()
+                + "if [ -f \"$D\" ]; then base64 \"$D\" | tr -d '\\n'; "
+                + "elif [ -f \"$S\" ]; then base64 \"$S\" | tr -d '\\n'; "
+                + "else printf ABSENT; fi\n"
+                + "echo\n"
+                + "getprop | grep '^\\[persist\\.ember\\.stylus\\.p\\.' || true\n");
+    String[] lines = out.split("\\n");
+    if (lines.length < 1 || lines[0].equals("ABSENT") || lines[0].trim().isEmpty()) {
+      throw new IOException("Touch scene config not found on device");
+    }
+    currentXml = new String(Base64.getMimeDecoder().decode(lines[0].trim()), StandardCharsets.UTF_8);
+    currentHash = hash(currentXml);
+    new TouchScenePolicy(currentXml);
+
+    propFlags.clear();
+    for (int i = 1; i < lines.length; i++) {
+      String line = lines[i].trim();
+      int end = line.indexOf(']');
+      int valStart = line.lastIndexOf('[');
+      if (end > 1 && valStart > end && line.endsWith("]")) {
+        String key = line.substring(1, end);
+        String val = line.substring(valStart + 1, line.length() - 1).trim();
+        propFlags.put(key, "1".equals(val));
+      }
+    }
+    loaded = true;
+  }
+
+  /**
+   * Per-app status: {@code 2} = enabled in both touch XML and VRR hook prop, {@code 1} = partial,
+   * {@code 0} = off, {@code -1} = unavailable (not loaded or stock Notes).
+   */
+  public int status(String pkg) {
+    if (!loaded || currentXml == null || TouchScenePolicy.STOCK_NOTE_PACKAGE.equals(pkg)) return -1;
+    try {
+      boolean inXml = new TouchScenePolicy(currentXml).hasManaged(pkg);
+      boolean inProp =
+          Boolean.TRUE.equals(propFlags.get(StylusSettings.packagePropertyFor(pkg)));
+      if (inXml && inProp) return 2;
+      if (inXml || inProp) return 1;
+      return 0;
+    } catch (Exception ignored) {
+      return -1;
+    }
+  }
+
+  public Set<String> managedPackages() throws IOException {
+    if (!loaded || currentXml == null) return Collections.emptySet();
+    return new TouchScenePolicy(currentXml).managedPackages();
+  }
+
+  /**
+   * Adds or removes {@code pkg} in both the HBP touch scene XML and the {@code system_server} VRR
+   * hook property. Refuses to write if another app in {@code allPackages} shares the same property
+   * hash key or if another tool modified the touch XML outside Ember.
+   */
+  public void setPackage(String pkg, boolean enabled, Collection<String> allPackages)
+      throws Exception {
+    Shell.packageName(pkg);
+    if (!loaded || currentXml == null) load();
+    String key = StylusSettings.packagePropertyFor(pkg);
+    if (allPackages != null) {
+      for (String other : allPackages) {
+        if (!other.equals(pkg) && StylusSettings.packagePropertyFor(other).equals(key)) {
+          throw new IllegalStateException(
+              "Stylus property hash collision with " + other + ". No rule was changed.");
+        }
+      }
+    }
+    String nextXml = new TouchScenePolicy(currentXml).change(pkg, enabled);
+    String nextHash = hash(nextXml);
+    String encoded = Base64.getEncoder().encodeToString(nextXml.getBytes(StandardCharsets.UTF_8));
+    String propVal = enabled ? "1" : "0";
+
+    String script =
+        guards()
+            + Shell.lock("stylus")
+            + "if [ ! -f \"$D\" ]; then\n"
+            + "  [ -f \"$S\" ] || fail 'Stock touch scene config missing'\n"
+            + "  mkdir -p \"$(dirname \"$D\")\"\n"
+            + "  cp -a \"$S\" \"$D\"\n"
+            + "fi\n"
+            + "actual=$(sha256sum \"$D\" | cut -d' ' -f1)\n"
+            + "[ \"$actual\" = '" + currentHash + "' ] || fail 'Touch scene config changed; reload first'\n"
+            + "if [ -d \"$R\" ]; then\n"
+            + "  [ -f \"$R/ready\" ] || fail 'Incomplete stylus backup state; restore before retrying'\n"
+            + "  [ \"$(cat \"$R/expected\")\" = \"$actual\" ] || fail 'Touch scene config was updated outside Ember (e.g. ColorOS RUS); use Restore or reload'\n"
+            + "else\n"
+            + "  mkdir -p \"$R\"\n"
+            + "  chmod 700 \"$R\"\n"
+            + "  cp -a \"$D\" \"$R/original.xml\"\n"
+            + "  printf '%s' \"$actual\" > \"$R/stock-hash\"\n"
+            + "  printf '%s' \"$actual\" > \"$R/expected\"\n"
+            + "  touch \"$R/ready\"\n"
+            + "fi\n"
+            + "OWNER=$(stat -c '%u:%g' \"$D\" 2>/dev/null || echo '0:0')\n"
+            + "MODE=$(stat -c '%a' \"$D\" 2>/dev/null || echo '600')\n"
+            + "TMP=\"$D.ember-tmp\"\n"
+            + "base64 -d > \"$TMP\" <<'OPPOPILOT_STYLUS_XML'\n"
+            + encoded
+            + "\nOPPOPILOT_STYLUS_XML\n"
+            + "[ \"$(sha256sum \"$TMP\" | cut -d' ' -f1)\" = '" + nextHash + "' ] || { rm -f \"$TMP\"; fail 'Written touch XML hash mismatch'; }\n"
+            + "chown \"$OWNER\" \"$TMP\"\n"
+            + "chmod \"$MODE\" \"$TMP\"\n"
+            + "chcon --reference=\"$D\" \"$TMP\" 2>/dev/null || true\n"
+            + "mv \"$TMP\" \"$D\"\n"
+            + "printf '%s' '" + nextHash + "' > \"$R/expected\"\n"
+            + "setprop " + key + " " + propVal + "\n"
+            + "[ \"$(getprop " + key + ")\" = '" + propVal + "' ] || fail 'Stylus property write failed'\n"
+            + "am force-stop com.oplus.gesture >/dev/null 2>&1 || true\n"
+            + "sleep 1\n"
+            + "am start-service -n com.oplus.gesture/.effecttouch.EffectTouchService >/dev/null 2>&1 || true\n"
+            + "am start-service -n com.oplus.gesture/.edgetouch.EdgeTouchService >/dev/null 2>&1 || true\n"
+            + "echo ok\n";
+
+    root.run(script);
+    currentXml = nextXml;
+    currentHash = nextHash;
+    propFlags.put(key, enabled);
+  }
+
+  /** Restores the backed-up original (or vendor stock) touch XML and clears per-app VRR props. */
+  public void restoreStock() throws Exception {
+    String script =
+        guards()
+            + Shell.lock("stylus")
+            + "SRC=\"$S\"\n"
+            + "if [ -f \"$R/original.xml\" ]; then SRC=\"$R/original.xml\"; fi\n"
+            + "[ -f \"$SRC\" ] || fail 'No backup or stock touch config found'\n"
+            + "OWNER=$(stat -c '%u:%g' \"$D\" 2>/dev/null || echo '0:0')\n"
+            + "MODE=$(stat -c '%a' \"$D\" 2>/dev/null || echo '600')\n"
+            + "TMP=\"$D.ember-tmp\"\n"
+            + "cp -a \"$SRC\" \"$TMP\"\n"
+            + "chown \"$OWNER\" \"$TMP\"\n"
+            + "chmod \"$MODE\" \"$TMP\"\n"
+            + "chcon --reference=\"$D\" \"$TMP\" 2>/dev/null || true\n"
+            + "mv \"$TMP\" \"$D\"\n"
+            + "rm -rf \"$R\"\n"
+            + "for k in $(getprop | grep '^\\[persist\\.ember\\.stylus\\.p\\.' | sed 's/^\\[\\([^]]*\\)\\].*/\\1/'); do\n"
+            + "  setprop \"$k\" 0 || true\n"
+            + "done\n"
+            + "am force-stop com.oplus.gesture >/dev/null 2>&1 || true\n"
+            + "sleep 1\n"
+            + "am start-service -n com.oplus.gesture/.effecttouch.EffectTouchService >/dev/null 2>&1 || true\n"
+            + "am start-service -n com.oplus.gesture/.edgetouch.EdgeTouchService >/dev/null 2>&1 || true\n"
+            + "echo ok\n";
+    root.run(script);
+    loaded = false;
+    propFlags.clear();
+    load();
+  }
+
+  /** Reads Stylus state (UAH boost toggle, whitelist count, backup presence). */
+  public GlobalState readGlobalState() throws Exception {
+    String out =
+        root.run(
+            guards()
+                + "echo \"uah=$(getprop " + StylusSettings.UAH_BOOST + ")\"\n"
+                + "if [ -f \"$R/original.xml\" ]; then echo 'backup=1'; else echo 'backup=0'; fi\n"
+                + "if [ -f \"$D\" ]; then echo 'xml=1'; base64 \"$D\" | tr -d '\\n'; echo; "
+                + "else echo 'xml=0'; echo 'ABSENT'; fi\n");
+    boolean uah = false;
+    boolean backup = false;
+    boolean xmlPresent = false;
+    int count = 0;
+    String[] lines = out.split("\\n");
+    for (int i = 0; i < lines.length; i++) {
+      String line = lines[i].trim();
+      if (line.startsWith("uah=")) {
+        uah = StylusSettings.isUahBoostEnabled(line.substring(4));
+      } else if (line.startsWith("backup=")) {
+        backup = "1".equals(line.substring(7));
+      } else if (line.startsWith("xml=")) {
+        xmlPresent = "1".equals(line.substring(4));
+        if (xmlPresent && i + 1 < lines.length && !"ABSENT".equals(lines[i + 1].trim())) {
+          try {
+            String xml =
+                new String(
+                    Base64.getMimeDecoder().decode(lines[i + 1].trim()), StandardCharsets.UTF_8);
+            count = new TouchScenePolicy(xml).managedPackages().size();
+          } catch (Exception ignored) {
+          }
+        }
+      }
+    }
+    return new GlobalState(uah, count, backup, xmlPresent);
+  }
+
+  public String setUahBoost(boolean enabled) throws Exception {
+    String val = enabled ? "1" : "0";
+    root.run(
+        Shell.guard()
+            + Shell.lock("stylus")
+            + "setprop " + StylusSettings.UAH_BOOST + " " + val + "\n"
+            + "[ \"$(getprop " + StylusSettings.UAH_BOOST + ")\" = '" + val + "' ] || fail 'Property write failed'\n"
+            + "echo ok\n");
+    return "Saved.";
+  }
+}

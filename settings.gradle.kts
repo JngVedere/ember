@@ -5,3 +5,4 @@ include(":app", ":core", ":features:audio", ":features:display", ":features:wifi
 include(":features:tools")
 include(":features:google")
 include(":features:updates")
+include(":features:stylus")

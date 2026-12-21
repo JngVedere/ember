@@ -1,0 +1,13 @@
+<resources>
+    <color name="gs_scrim">#73000000</color>
+    <color name="gs_surface">#F5FFFFFF</color>
+    <color name="gs_surface_field">#EEF2F6</color>
+    <color name="gs_surface_chip">#E8EEF5</color>
+    <color name="gs_outline">#22000000</color>
+    <color name="gs_text_primary">#111827</color>
+    <color name="gs_text_secondary">#5B6574</color>
+    <color name="gs_accent">#2563EB</color>
+    <color name="gs_on_accent">#FFFFFF</color>
+    <color name="gs_calc_bg">#E6F0FF</color>
+    <color name="gs_calc_fg">#1D4ED8</color>
+</resources>

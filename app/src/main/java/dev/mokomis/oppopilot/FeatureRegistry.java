@@ -23,6 +23,7 @@ public final class FeatureRegistry {
             new GpuFeature(),
             new ControllerFeature(),
             new DisplayFeature(),
+            new dev.mokomis.oppopilot.stylus.StylusFeature(),
             new AudioFeature(),
             new dev.mokomis.oppopilot.google.GoogleFeature(),
             new dev.mokomis.oppopilot.tools.DeveloperFeature(),

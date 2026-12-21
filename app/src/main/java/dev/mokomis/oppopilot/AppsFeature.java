@@ -14,6 +14,7 @@ import dev.mokomis.oppopilot.audio.AudioRepository;
 import dev.mokomis.oppopilot.core.*;
 import dev.mokomis.oppopilot.core.R.color;
 import dev.mokomis.oppopilot.display.*;
+import dev.mokomis.oppopilot.stylus.*;
 import java.util.*;
 
 /** One catalogue serves all per-package controls; no second app scanner per feature. */
@@ -27,7 +28,7 @@ final class AppsFeature implements Feature {
   }
 
   public String description() {
-    return "Refresh rate and low-latency audio for each app.";
+    return "Refresh rate, low-latency stylus and low-latency audio for each app.";
   }
 
   public int icon() {
@@ -44,7 +45,7 @@ final class AppsFeature implements Feature {
   private static final class AppEntry {
     final String label, pkg;
     final Drawable icon;
-    int audio = -1, mode;
+    int audio = -1, stylus = -1, mode;
 
     AppEntry(String label, String pkg, Drawable icon) {
       this.label = label;
@@ -53,7 +54,7 @@ final class AppsFeature implements Feature {
     }
 
     boolean customized() {
-      return mode != 0 || audio > 0;
+      return mode != 0 || audio > 0 || stylus > 0;
     }
   }
 
@@ -71,6 +72,7 @@ final class AppsFeature implements Feature {
     final FeatureHost host;
     final AudioRepository audio;
     final DisplayRepository display;
+    final StylusRepository stylus;
     final LinearLayout view;
     final TextView status;
     final EditText search;
@@ -83,13 +85,14 @@ final class AppsFeature implements Feature {
       host = h;
       audio = new AudioRepository(h.root());
       display = new DisplayRepository(h.root());
+      stylus = new StylusRepository(h.root());
       view = Views.page(c);
       view.setPadding(view.getPaddingLeft(), view.getPaddingTop(), view.getPaddingRight(), 0);
       Views.header(
           view,
           "Apps",
-          "Choose a refresh rate and low-latency audio for each app. Only the apps you change are"
-              + " affected.",
+          "Choose refresh rate, low-latency stylus and low-latency audio for each app. Only the"
+              + " apps you change are affected.",
           this::load);
 
       LinearLayout tools = new LinearLayout(c);
@@ -155,7 +158,8 @@ final class AppsFeature implements Feature {
       card.setPadding(Views.dp(context, 18), Views.dp(context, 6), Views.dp(context, 18), 6);
       LinearLayout more =
           Views.disclosure(card, "What these settings fix", "apps.help", false);
-      for (Fix fix : new Fix[] {DisplayFeature.REFRESH, AudioFeature.LOW_LATENCY}) {
+      for (Fix fix :
+          new Fix[] {DisplayFeature.REFRESH, StylusFeature.STYLUS_APPS, AudioFeature.LOW_LATENCY}) {
         Views.heading(more, fix.name);
         Views.body(more, fix.summary + " " + fix.solution);
         Views.caption(more, fix.caveats);
@@ -171,11 +175,16 @@ final class AppsFeature implements Feature {
       row.setPadding(Views.dp(context, 12), Views.dp(context, 4), Views.dp(context, 12), 8);
       row.addView(columnLabel("App"), new LinearLayout.LayoutParams(0, -2, 1));
       row.addView(
-          columnLabel("Refresh rate"), new LinearLayout.LayoutParams(Views.dp(context, 132), -2));
-      TextView a = columnLabel("Low-latency audio");
+          columnLabel("Refresh"), new LinearLayout.LayoutParams(Views.dp(context, 104), -2));
+      TextView st = columnLabel("Stylus");
+      st.setGravity(Gravity.END);
+      LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(Views.dp(context, 76), -2);
+      sp.setMargins(Views.dp(context, 6), 0, 0, 0);
+      row.addView(st, sp);
+      TextView a = columnLabel("Audio");
       a.setGravity(Gravity.END);
-      LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(Views.dp(context, 140), -2);
-      ap.setMargins(Views.dp(context, 12), 0, 0, 0);
+      LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(Views.dp(context, 84), -2);
+      ap.setMargins(Views.dp(context, 6), 0, 0, 0);
       row.addView(a, ap);
       return row;
     }
@@ -209,9 +218,14 @@ final class AppsFeature implements Feature {
                         info.loadIcon(pm)));
             found.sort(Comparator.comparing(a -> a.label.toLowerCase(Locale.ROOT)));
             audio.load();
+            try {
+              stylus.load();
+            } catch (Throwable ignored) {
+            }
             Map<String, Integer> modes = display.read();
             for (AppEntry entry : found) {
               entry.audio = audio.eligibility(entry.pkg);
+              entry.stylus = stylus.status(entry.pkg);
               entry.mode = modes.getOrDefault(RefreshRuleKey.propertyFor(entry.pkg), 0);
             }
             return found;
@@ -276,6 +290,47 @@ final class AppsFeature implements Feature {
           .show();
     }
 
+    void setStylus(AppEntry app, boolean enabled) {
+      boolean alsoLock120 = enabled && app.mode == 0;
+      host.confirm(
+          (enabled ? "Enable" : "Disable") + " low-latency stylus for " + app.label + "?",
+          (enabled
+                  ? "Applies stock Notes touch-IC sensitivity (pen_sensitive_level=3,"
+                      + " set_package_type=40960) and VRR VSync phase offset (-2.0 / +2.0)."
+                      + (alsoLock120
+                          ? "\n\nAlso sets refresh rate to 120 Hz (currently Adaptive)."
+                          : "")
+                      + "\n\nReloads com.oplus.gesture immediately; no reboot required for touch"
+                      + " sensitivity."
+                  : "Removes this app from Ember's stylus touch-IC block and VRR VSync offset"
+                      + " whitelist. Any manual refresh rate rule is kept."),
+          enabled ? "Enable" : "Disable",
+          () ->
+              host.task(
+                  "Saving stylus setting for " + app.label,
+                  () -> {
+                    List<String> packages = new ArrayList<>();
+                    for (AppEntry entry : apps) packages.add(entry.pkg);
+                    stylus.setPackage(app.pkg, enabled, packages);
+                    int nextMode = app.mode;
+                    if (alsoLock120) {
+                      display.set(app.pkg, 3, packages);
+                      nextMode = 3;
+                    }
+                    return new int[] {stylus.status(app.pkg), nextMode};
+                  },
+                  saved -> {
+                    app.stylus = saved[0];
+                    app.mode = saved[1];
+                    filter();
+                    host.message(
+                        app.label
+                            + ": stylus "
+                            + (enabled ? "enabled" : "disabled")
+                            + ". Re-enter the app to apply.");
+                  }));
+    }
+
     void setAudio(AppEntry app, boolean enabled) {
       host.confirm(
           (enabled ? "Allow" : "Stop allowing") + " low-latency audio for " + app.label + "?",
@@ -325,7 +380,7 @@ final class AppsFeature implements Feature {
         row.addView(icon, new LinearLayout.LayoutParams(Views.dp(c, 40), Views.dp(c, 40)));
         LinearLayout label = new LinearLayout(c);
         label.setOrientation(LinearLayout.VERTICAL);
-        label.setPadding(Views.dp(c, 14), 0, Views.dp(c, 8), 0);
+        label.setPadding(Views.dp(c, 10), 0, Views.dp(c, 6), 0);
         TextView name = new TextView(c);
         name.setText(app.label);
         name.setTextSize(Views.BODY + 1);
@@ -354,13 +409,46 @@ final class AppsFeature implements Feature {
         rate.setBackground(
             Views.rounded(
                 c, c.getColor(custom ? color.op_primary_container : color.op_surface_high), 12));
-        rate.setPadding(Views.dp(c, 14), 0, Views.dp(c, 8), 0);
+        rate.setPadding(Views.dp(c, 10), 0, Views.dp(c, 6), 0);
         rate.setCompoundDrawablesRelativeWithIntrinsicBounds(
             0, 0, dev.mokomis.oppopilot.core.R.drawable.op_ic_expand_more, 0);
         rate.setCompoundDrawableTintList(ColorStateList.valueOf(rate.getCurrentTextColor()));
         rate.setContentDescription(app.label + " refresh rate: " + rate(app.mode) + ". Change");
         rate.setOnClickListener(v -> refreshDialog(app));
-        row.addView(rate, new LinearLayout.LayoutParams(Views.dp(c, wide ? 132 : 112), Views.dp(c, 40)));
+        row.addView(rate, new LinearLayout.LayoutParams(Views.dp(c, 104), Views.dp(c, 40)));
+
+        LinearLayout stylusBox = new LinearLayout(c);
+        stylusBox.setOrientation(LinearLayout.VERTICAL);
+        stylusBox.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        Switch stylusToggle = new Switch(c);
+        boolean stylusEnabled = app.stylus == 2;
+        stylusToggle.setChecked(stylusEnabled);
+        stylusToggle.setEnabled(app.stylus >= 0);
+        Views.tint(stylusToggle);
+        stylusToggle.setContentDescription(
+            app.label + " low-latency stylus: " + stylusLabel(app.stylus));
+        stylusToggle.setOnClickListener(
+            v -> {
+              stylusToggle.setChecked(stylusEnabled);
+              setStylus(app, !stylusEnabled);
+            });
+        stylusBox.addView(stylusToggle);
+        TextView stylusState = new TextView(c);
+        stylusState.setText((wide ? "" : "Pen: ") + stylusLabel(app.stylus));
+        stylusState.setTextSize(12);
+        stylusState.setTextColor(
+            c.getColor(
+                app.stylus < 0
+                    ? color.op_text_muted
+                    : app.stylus == 1
+                        ? color.op_warning
+                        : stylusEnabled ? color.op_success : color.op_text_muted));
+        stylusState.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        stylusBox.addView(stylusState);
+        LinearLayout.LayoutParams sp =
+            new LinearLayout.LayoutParams(wide ? Views.dp(c, 76) : -2, -2);
+        sp.setMargins(Views.dp(c, 6), 0, 0, 0);
+        row.addView(stylusBox, sp);
 
         LinearLayout audioBox = new LinearLayout(c);
         audioBox.setOrientation(LinearLayout.VERTICAL);
@@ -390,12 +478,16 @@ final class AppsFeature implements Feature {
         state.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         audioBox.addView(state);
         LinearLayout.LayoutParams ap =
-            new LinearLayout.LayoutParams(wide ? Views.dp(c, 140) : -2, -2);
-        ap.setMargins(Views.dp(c, 12), 0, 0, 0);
+            new LinearLayout.LayoutParams(wide ? Views.dp(c, 84) : -2, -2);
+        ap.setMargins(Views.dp(c, 6), 0, 0, 0);
         row.addView(audioBox, ap);
         return row;
       }
     }
+  }
+
+  private static String stylusLabel(int n) {
+    return n == 2 ? "On" : n == 1 ? "Partial" : n == 0 ? "Off" : "Native/N/A";
   }
 
   private static String rate(int mode) {
