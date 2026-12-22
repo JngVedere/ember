@@ -74,6 +74,7 @@ public final class GoogleModuleEntry extends XposedModule {
       case ContextualSearchHooks.GSA:
         if (cts) {
           run("Google app", () -> GoogleAppSpoof.install(cl));
+          run("scroll translation", () -> ScrollTranslateHooks.install(cl));
           HookEnv.info("Google integrations ready in google");
         }
         break;

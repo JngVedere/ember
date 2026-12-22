@@ -32,7 +32,8 @@ public final class GoogleFeature implements Feature {
           "Ember's hook starts the contextual search service and points it at the Google app, lets"
               + " only SystemUI and the launcher use it, and sends the long-press there. Inside the"
               + " Google app only, the device reports itself as a Pixel. You can set how long to"
-              + " hold and a short delay before the search opens.",
+              + " hold and a short delay before the search opens. \"Scroll and translate\" is offered"
+              + " too, with a solid translation that isn't captured and translated again.",
           "Needs the Google app installed and enabled, and works best with Google as the default"
               + " digital assistant. Breeno is disabled while this or another Google assistant"
               + " feature is on. ColorOS updates can rename the classes the hooks look for."

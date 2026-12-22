@@ -31,6 +31,29 @@ public final class GoogleTest {
         });
   }
 
+  /** Runs the overlay grant on a stand-in app op that starts as {@code mode}; returns the result. */
+  static String overlay(String mode, boolean... switches) throws Exception {
+    StringBuilder script =
+        new StringBuilder("set -eu\nS=$(mktemp -d)\nmode=" + mode + "\ncmd() { case $2 in get) echo")
+            .append(" \"$4: $mode\" ;; set) [ $mode != stuck ] || return 1; mode=$5 ;; esac; }\n");
+    for (boolean on : switches)
+      script.append(GoogleRepository.opaqueTranslation(on).replace(GoogleRepository.STATE, "$S"));
+    script.append("echo $mode $(ls $S)\nrm -rf \"$S\"\n");
+    Process p = new ProcessBuilder("sh", "-s").redirectErrorStream(true).start();
+    try (var in = p.getOutputStream()) {
+      in.write(script.toString().getBytes());
+    }
+    return new String(p.getInputStream().readAllBytes()).trim();
+  }
+
+  static void overlayGrant() throws Exception {
+    check(overlay("default", true).equals("allow system-overlay.granted"), "grant is recorded");
+    check(overlay("default", true, true, false).equals("default"), "Ember's grant is undone");
+    check(overlay("allow", true, false).equals("allow"), "someone else's grant is kept");
+    check(overlay("default", false).equals("default"), "off without a grant changes nothing");
+    check(overlay("stuck", true).startsWith("stuck"), "a refusal doesn't stop the switch");
+  }
+
   public static void main(String[] args) throws Exception {
     // Hooks never act on a value Ember didn't write: unset, garbage or out of range is default.
     check(GoogleSettings.value(GoogleSettings.CTS, null) == 0, "CTS defaults off");
@@ -152,6 +175,7 @@ public final class GoogleTest {
     syntax.enableGoogleApp();
     syntax.setUpVector();
     syntax.read();
+    overlayGrant();
     syntaxOnly().run(Shell.softReboot("Use KernelSU."));
     check(!Shell.softReboot("Use KernelSU.").matches("(?s).*\\breboot\\s*(\\n|$).*"), "no plain reboot command");
     check(Shell.softReboot("Use KernelSU.").contains("ksud soft-reboot"), "soft reboot only");

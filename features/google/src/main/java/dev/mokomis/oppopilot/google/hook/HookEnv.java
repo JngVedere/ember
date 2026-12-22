@@ -234,7 +234,9 @@ final class HookEnv {
             m,
             chain ->
                 on(GoogleSettings.CTS)
-                        && "com.android.feature.CONTEXTUAL_SEARCH".equals(chain.getArg(0))
+                        && ("com.android.feature.CONTEXTUAL_SEARCH".equals(chain.getArg(0))
+                            || "com.google.android.feature.CONTEXTUAL_SEARCH_LIVE_TRANSLATE"
+                                .equals(chain.getArg(0)))
                     ? Boolean.TRUE
                     : chain.proceed());
       }

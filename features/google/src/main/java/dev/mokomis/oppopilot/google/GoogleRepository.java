@@ -319,7 +319,7 @@ public final class GoogleRepository {
         .append("setprop \"$K\" \"$V\"\n")
         .append("[ \"$(getprop \"$K\")\" = \"$V\" ] || { setprop \"$K\" \"$old\"; fail 'The")
         .append(" setting did not save; nothing was changed.'; }\n");
-    if (key.equals(GoogleSettings.CTS)) script.append(secureToggle("circle_to_search_enable_navi", "circle-navi.original", value == 1));
+    if (key.equals(GoogleSettings.CTS)) script.append(circleToSearch(value == 1));
     if (key.equals(GoogleSettings.CORNER_ASSIST)) script.append(secureToggle("circle_to_search_corner_assist_enable_navi", "corner-assist.original", value == 1));
     if (key.equals(GoogleSettings.HOTWORD)) script.append(voiceService(value == 1));
     if (key.equals(GoogleSettings.POWER_KEY)) script.append(powerWakeup(value == 1));
@@ -360,7 +360,7 @@ public final class GoogleRepository {
           .append(" ] || { undo; fail 'A setting did not save; all were put back.'; }\n");
     }
     Integer cts = values.get(GoogleSettings.CTS);
-    if (cts != null) script.append(secureToggle("circle_to_search_enable_navi", "circle-navi.original", cts == 1));
+    if (cts != null) script.append(circleToSearch(cts == 1));
     Integer corner = values.get(GoogleSettings.CORNER_ASSIST);
     if (corner != null) script.append(secureToggle("circle_to_search_corner_assist_enable_navi", "corner-assist.original", corner == 1));
     Integer hotword = values.get(GoogleSettings.HOTWORD);
@@ -385,7 +385,7 @@ public final class GoogleRepository {
           .append(key)
           .append("'\n");
     script
-        .append(secureToggle("circle_to_search_enable_navi", "circle-navi.original", false))
+        .append(circleToSearch(false))
         .append(secureToggle("circle_to_search_corner_assist_enable_navi", "corner-assist.original", false))
         .append(voiceService(false))
         .append(powerWakeup(false))
@@ -477,6 +477,29 @@ public final class GoogleRepository {
                 + " \"$o\" >/dev/null 2>&1 || true ;; esac\n"
                 + " rm -f " + keep + "\n"
                 + "fi\n");
+  }
+
+  private static String circleToSearch(boolean on) {
+    return secureToggle("circle_to_search_enable_navi", "circle-navi.original", on)
+        + opaqueTranslation(on);
+  }
+
+  /**
+   * "Scroll and translate" draws over the app. Android caps an ordinary app's touch-through overlay
+   * at 80% opacity, so the original text shows through; a system overlay may be fully opaque. The
+   * translation also works without this, so a refusal doesn't undo the switch.
+   */
+  static String opaqueTranslation(boolean on) {
+    String op = GSA + " SYSTEM_APPLICATION_OVERLAY";
+    String granted = STATE + "/system-overlay.granted";
+    return on
+        ? "if ! cmd appops get " + op + " 2>/dev/null | grep -q 'OVERLAY: allow'; then\n"
+            + " : > " + granted + "\n"
+            + " cmd appops set " + op + " allow >/dev/null 2>&1 || true\n"
+            + "fi\n"
+        : "if [ -f " + granted + " ]; then\n"
+            + " cmd appops set " + op + " default >/dev/null 2>&1 && rm -f " + granted + " || true\n"
+            + "fi\n";
   }
 
   /** Android's role command, then an independent readback of the role and the assistant setting. */
