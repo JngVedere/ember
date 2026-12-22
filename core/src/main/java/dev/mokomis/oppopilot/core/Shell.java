@@ -88,8 +88,28 @@ public final class Shell {
   }
 
   /**
-   * KernelSU soft reboot: stops any lingering Vector daemon so a duplicate instance cannot crash
-   * the new one on startup, then runs {@code ksud soft-reboot} detached so it outlives this root
+   * Vector bind-mounts its dex2oat wrapper over the real compiler, and the mount outlives a soft
+   * reboot. The next daemon then takes the wrapper for the compiler and points the wrapper at
+   * itself, so the next app install re-executes it until memory runs out and the kernel panics
+   * (JingMatrix/Vector#1039). Unmount every layer first; if one stays, nothing is restarted.
+   */
+  static final String UNCOVER_DEX2OAT =
+      "for bin in dex2oat32 dex2oatd32 dex2oat64 dex2oatd64; do\n"
+          + " target=/apex/com.android.art/bin/$bin\n"
+          + " for pid in 1 $$; do\n"
+          + "  tries=0\n"
+          + "  while grep -qs \"zygisk_vector/bin/[^ ]* $target \" \"/proc/$pid/mountinfo\"; do\n"
+          + "   [ $tries -lt 8 ] || fail 'Vector still covers the system compiler, so the soft reboot"
+          + " was cancelled: installing an app after it could crash the tablet.'\n"
+          + "   nsenter -t \"$pid\" -m -- umount -l \"$target\" || true\n"
+          + "   tries=$((tries + 1))\n"
+          + "  done\n"
+          + " done\n"
+          + "done\n";
+
+  /**
+   * KernelSU soft reboot: uncovers the real dex2oat, then stops any lingering Vector daemon so a
+   * duplicate instance cannot crash the new one on startup, then runs {@code ksud soft-reboot} detached so it outlives this root
    * shell. When {@code ksud}'s UAPI version mismatches a late-loaded KernelSU kernel module (where
    * {@code ksud soft-reboot} silently skips with exit 0), falls back to the same userspace-only
    * emulated soft-reboot sequence under KernelSU's BusyBox standalone mode. Ember never runs a full
@@ -110,6 +130,7 @@ public final class Shell {
         + "  [ -x " + bb + " ] || fail 'KernelSU UAPI mismatch (ksud='$KU', kernel='$KI') and busybox not found. " + how + "'\n"
         + "  EMULATE=1\n"
         + "fi\n"
+        + UNCOVER_DEX2OAT
         + "setsid sh -c 'sleep 1; "
         + "for p in $(pidof vectord 2>/dev/null); do kill -9 \"$p\" 2>/dev/null || true; done; "
         + "rm -f /data/adb/lspd/.cli_sock 2>/dev/null || true; "
