@@ -48,3 +48,4 @@ dependencies { implementation(project(":features:tools")) }
 dependencies { implementation(project(":features:google")) }
 dependencies { implementation(project(":features:updates")) }
 dependencies { implementation(project(":features:stylus")) }
+dependencies { implementation(project(":features:themestore")) }

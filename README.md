@@ -58,6 +58,7 @@ The tool locates the two MLO-guard branches by symbol and prints the new offsets
 | ColorOS media volume jumps in big steps | Rescales the forced media-key step so the Volume keys move media volume in ~100 fine steps, through a small System Framework hook (Audio tab) |
 | A telescopic controller keeps pressing the Pad Mini's Volume-Up key | Drops the Volume-Up key in system_server while you choose, leaving Volume-Down and the slider; toggled on the Audio tab or a quick-settings tile |
 | No Circle to Search, "Hey Google" or Google assistant on China ColorOS | Google Integrations tab, merged from ColorCTS: gesture-bar Circle to Search, hotword permissions, power-button assistant, and protection of Google's apps from the HeyTap store |
+| HeyTap Theme Store region gate, unsigned local `.theme` rejection, and 5-minute trial revert | Theme Store tab: structural DEX hooks inside `com.heytap.themestore` with three independent opt-in switches (`region`, `local`, `trial`) |
 | 6 GHz networks hidden | Turns on the 6 GHz band in the radio's configuration, keeping the rest of the file |
 | Wi-Fi 7 link narrows to 80 MHz at light load | Loads a copy of the tablet's own Wi-Fi driver, changed to connect without multi-link, so the width never switches |
 | Wi-Fi pauses from a faulty temperature sensor | Raises the firmware's throttle points above the false readings (only helps while the tablet is fairly cool) |

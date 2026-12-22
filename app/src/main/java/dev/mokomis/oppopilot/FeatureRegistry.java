@@ -26,6 +26,7 @@ public final class FeatureRegistry {
             new dev.mokomis.oppopilot.stylus.StylusFeature(),
             new AudioFeature(),
             new dev.mokomis.oppopilot.google.GoogleFeature(),
+            new dev.mokomis.oppopilot.themestore.ThemeStoreFeature(),
             new dev.mokomis.oppopilot.tools.DeveloperFeature(),
             new RecoveryFeature()));
   }
