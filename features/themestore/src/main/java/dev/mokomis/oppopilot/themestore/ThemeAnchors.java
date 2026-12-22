@@ -38,6 +38,9 @@ public final class ThemeAnchors {
   static final String STR_KEY_INNER_2 =
       "basic theme app do not need checkResource forCore KeyInfo! ";
   static final String STR_KEY_OUTER = "CoreResourceUtil checkResource , ciphertext is null ";
+  static final String STR_KEY_ALT_1 =
+      "basic theme app do not need checkResourceForCore KeyInfo! ";
+  static final String STR_KEY_ALT_2 = "checkTheme exception e = ";
   static final String STR_EXPIRE_RECEIVER = "TrialAlarmManager onReceive, action = ";
   static final String STR_NOT_SIM = "not sim, check locale.";
   static final String STR_NO_ACCT_SIM = "can't get account info, check sim card.";
@@ -50,6 +53,8 @@ public final class ThemeAnchors {
   private static final byte[] B_KEY_INNER_1 = ThemeDex.utf8(STR_KEY_INNER_1);
   private static final byte[] B_KEY_INNER_2 = ThemeDex.utf8(STR_KEY_INNER_2);
   private static final byte[] B_KEY_OUTER = ThemeDex.utf8(STR_KEY_OUTER);
+  private static final byte[] B_KEY_ALT_1 = ThemeDex.utf8(STR_KEY_ALT_1);
+  private static final byte[] B_KEY_ALT_2 = ThemeDex.utf8(STR_KEY_ALT_2);
   private static final byte[] B_EXPIRE_RECEIVER = ThemeDex.utf8(STR_EXPIRE_RECEIVER);
   private static final byte[] B_NOT_SIM = ThemeDex.utf8(STR_NOT_SIM);
   private static final byte[] B_USER_INFO_DESC = ThemeDex.utf8(USER_INFO_MANAGER_DESC);
@@ -62,7 +67,6 @@ public final class ThemeAnchors {
 
   private static final String[] EMPTY_PARAMS = new String[0];
   private static final String[] ONE_STRING = {STRING_DESC};
-  private static final String[] ON_RECEIVE_PARAMS = {CONTEXT_DESC, INTENT_DESC};
 
   /** Resolved anchors; any target with 0 or >1 hits is {@code null}. */
   public static final class Result {
@@ -75,15 +79,23 @@ public final class ThemeAnchors {
     public final ThemeDex.MethodRef expireReceiver;
     public final int expireReceiverHits;
 
-    /** Selected KeyInfo check method: inner {@code l()} if uniquely matched, else outer {@code k()}. */
-    public final ThemeDex.MethodRef keyCheck;
+    /** Inner KeyInfo verification ({@code l()}): checks MD5/productId when ciphertext is present. */
+    public final ThemeDex.MethodRef keyCheckInner;
 
-    /** Index of the {@code DescriptionInfo} parameter on {@link #keyCheck}, or -1. */
-    public final int keyCheckDescInfoIndex;
-
-    public final boolean keyCheckUsedFallback;
+    public final int keyCheckInnerDescIndex;
     public final int keyCheckInnerHits;
+
+    /** Outer KeyInfo wrapper ({@code k()}): returns -52 directly when ciphertext is null. */
+    public final ThemeDex.MethodRef keyCheckOuter;
+
+    public final int keyCheckOuterDescIndex;
     public final int keyCheckOuterHits;
+
+    /** Alternate KeyInfo wrapper ({@code m()}): returns -52 directly when ciphertext is null. */
+    public final ThemeDex.MethodRef keyCheckAlt;
+
+    public final int keyCheckAltDescIndex;
+    public final int keyCheckAltHits;
 
     public final ThemeDex.MethodRef isChinaUser;
     public final int isChinaUserHits;
@@ -104,11 +116,15 @@ public final class ThemeAnchors {
         int checkTrialHits,
         ThemeDex.MethodRef expireReceiver,
         int expireReceiverHits,
-        ThemeDex.MethodRef keyCheck,
-        int keyCheckDescInfoIndex,
-        boolean keyCheckUsedFallback,
+        ThemeDex.MethodRef keyCheckInner,
+        int keyCheckInnerDescIndex,
         int keyCheckInnerHits,
+        ThemeDex.MethodRef keyCheckOuter,
+        int keyCheckOuterDescIndex,
         int keyCheckOuterHits,
+        ThemeDex.MethodRef keyCheckAlt,
+        int keyCheckAltDescIndex,
+        int keyCheckAltHits,
         ThemeDex.MethodRef isChinaUser,
         int isChinaUserHits,
         ThemeDex.MethodRef getCountry,
@@ -123,11 +139,15 @@ public final class ThemeAnchors {
       this.checkTrialHits = checkTrialHits;
       this.expireReceiver = expireReceiver;
       this.expireReceiverHits = expireReceiverHits;
-      this.keyCheck = keyCheck;
-      this.keyCheckDescInfoIndex = keyCheckDescInfoIndex;
-      this.keyCheckUsedFallback = keyCheckUsedFallback;
+      this.keyCheckInner = keyCheckInner;
+      this.keyCheckInnerDescIndex = keyCheckInnerDescIndex;
       this.keyCheckInnerHits = keyCheckInnerHits;
+      this.keyCheckOuter = keyCheckOuter;
+      this.keyCheckOuterDescIndex = keyCheckOuterDescIndex;
       this.keyCheckOuterHits = keyCheckOuterHits;
+      this.keyCheckAlt = keyCheckAlt;
+      this.keyCheckAltDescIndex = keyCheckAltDescIndex;
+      this.keyCheckAltHits = keyCheckAltHits;
       this.isChinaUser = isChinaUser;
       this.isChinaUserHits = isChinaUserHits;
       this.getCountry = getCountry;
@@ -183,6 +203,10 @@ public final class ThemeAnchors {
             && ThemeDex.containsBytes(bytes, B_KEY_INNER_1)
             && ThemeDex.containsBytes(bytes, B_KEY_INNER_2);
     boolean maybeKeyOuter = needLocal && ThemeDex.containsBytes(bytes, B_KEY_OUTER);
+    boolean maybeKeyAlt =
+        needLocal
+            && ThemeDex.containsBytes(bytes, B_KEY_ALT_1)
+            && ThemeDex.containsBytes(bytes, B_KEY_ALT_2);
     boolean maybeUserInfo =
         needRegion
             && (ThemeDex.containsBytes(bytes, B_USER_INFO_DESC)
@@ -203,6 +227,7 @@ public final class ThemeAnchors {
         && !maybeExpire
         && !maybeKeyInner
         && !maybeKeyOuter
+        && !maybeKeyAlt
         && !maybeUserInfo
         && !maybeIsNotChina) {
       return;
@@ -226,6 +251,8 @@ public final class ThemeAnchors {
     int sidKeyInner1 = maybeKeyInner ? dex.findStringId(STR_KEY_INNER_1) : -1;
     int sidKeyInner2 = maybeKeyInner ? dex.findStringId(STR_KEY_INNER_2) : -1;
     int sidKeyOuter = maybeKeyOuter ? dex.findStringId(STR_KEY_OUTER) : -1;
+    int sidKeyAlt1 = maybeKeyAlt ? dex.findStringId(STR_KEY_ALT_1) : -1;
+    int sidKeyAlt2 = maybeKeyAlt ? dex.findStringId(STR_KEY_ALT_2) : -1;
 
     int tidUserInfo = maybeUserInfo ? dex.findTypeId(USER_INFO_MANAGER_DESC) : -1;
     int sidUserInfoSrc = maybeUserInfo ? dex.findStringId(USER_INFO_MANAGER_SRC) : -1;
@@ -255,6 +282,7 @@ public final class ThemeAnchors {
         sidExpire >= 0 && sidOnReceive >= 0 && tidVoid >= 0 && tidContext >= 0 && tidIntent >= 0;
     boolean doKeyInner = sidKeyInner1 >= 0 && sidKeyInner2 >= 0 && tidInt >= 0;
     boolean doKeyOuter = sidKeyOuter >= 0 && tidInt >= 0;
+    boolean doKeyAlt = sidKeyAlt1 >= 0 && sidKeyAlt2 >= 0 && tidInt >= 0;
     boolean doUserInfo = maybeUserInfo && (tidUserInfo >= 0 || sidUserInfoSrc >= 0);
     boolean doIsNotChina = sidCn >= 0 && midGetCountry >= 0 && midEqualsIc >= 0 && tidBool >= 0;
 
@@ -263,6 +291,7 @@ public final class ThemeAnchors {
         && !doExpire
         && !doKeyInner
         && !doKeyOuter
+        && !doKeyAlt
         && !doUserInfo
         && !doIsNotChina) {
       return;
@@ -303,6 +332,7 @@ public final class ThemeAnchors {
                         && dex.protoMatches(pid, onReceiveParamIds, tidVoid);
                 boolean cKeyInner = doKeyInner && retIdx == tidInt;
                 boolean cKeyOuter = doKeyOuter && retIdx == tidInt;
+                boolean cKeyAlt = doKeyAlt && retIdx == tidInt;
                 boolean cIsNotChina = doIsNotChina && dex.protoMatches(pid, emptyIds, tidBool);
 
                 boolean cIsChina =
@@ -328,6 +358,7 @@ public final class ThemeAnchors {
                     && !cExpire
                     && !cKeyInner
                     && !cKeyOuter
+                    && !cKeyAlt
                     && !cIsNotChina
                     && !cIsChina
                     && !cGetCountry
@@ -353,6 +384,8 @@ public final class ThemeAnchors {
                         if (cIsChina && sid == sidNoAcctSim) flags[0] |= 256;
                         if (cIsChina && sidIsUs >= 0 && sid == sidIsUs) flags[0] |= 512;
                         if (cIsLogin && sid == sidIsLogin) flags[0] |= 1024;
+                        if (cKeyAlt && sid == sidKeyAlt1) flags[0] |= 16384;
+                        if (cKeyAlt && sid == sidKeyAlt2) flags[0] |= 32768;
                       }
 
                       @Override
@@ -395,6 +428,12 @@ public final class ThemeAnchors {
                   if (ref == null) ref = dex.methodRef(mid);
                   if (ref != null && descInfoParamIndex(ref.params) >= 0) {
                     acc.keyCheckOuter.add(ref);
+                  }
+                }
+                if (cKeyAlt && (f & (16384 | 32768)) == (16384 | 32768)) {
+                  if (ref == null) ref = dex.methodRef(mid);
+                  if (ref != null && descInfoParamIndex(ref.params) >= 0) {
+                    acc.keyCheckAlt.add(ref);
                   }
                 }
                 if (cIsNotChina && (f & (64 | 2048 | 4096)) == (64 | 2048 | 4096)) {
@@ -471,6 +510,7 @@ public final class ThemeAnchors {
     final List<ThemeDex.MethodRef> expireReceiver = new ArrayList<>();
     final List<ThemeDex.MethodRef> keyCheckInner = new ArrayList<>();
     final List<ThemeDex.MethodRef> keyCheckOuter = new ArrayList<>();
+    final List<ThemeDex.MethodRef> keyCheckAlt = new ArrayList<>();
     final List<ThemeDex.MethodRef> isNotChinaUser = new ArrayList<>();
 
     int exactUserInfoClasses;
@@ -487,17 +527,7 @@ public final class ThemeAnchors {
     Result finish() {
       ThemeDex.MethodRef keyInner = unique(keyCheckInner);
       ThemeDex.MethodRef keyOuter = unique(keyCheckOuter);
-      ThemeDex.MethodRef keyCheck;
-      boolean keyFallback = false;
-      if (keyInner != null) {
-        keyCheck = keyInner;
-      } else if (keyCheckInner.isEmpty() && keyOuter != null) {
-        keyCheck = keyOuter;
-        keyFallback = true;
-      } else {
-        keyCheck = null;
-      }
-      int descIdx = keyCheck == null ? -1 : descInfoParamIndex(keyCheck.params);
+      ThemeDex.MethodRef keyAlt = unique(keyCheckAlt);
 
       List<ThemeDex.MethodRef> isChinaHits;
       List<ThemeDex.MethodRef> getCountryHits;
@@ -519,11 +549,15 @@ public final class ThemeAnchors {
           checkTrial.size(),
           unique(expireReceiver),
           expireReceiver.size(),
-          keyCheck,
-          descIdx,
-          keyFallback,
+          keyInner,
+          keyInner == null ? -1 : descInfoParamIndex(keyInner.params),
           keyCheckInner.size(),
+          keyOuter,
+          keyOuter == null ? -1 : descInfoParamIndex(keyOuter.params),
           keyCheckOuter.size(),
+          keyAlt,
+          keyAlt == null ? -1 : descInfoParamIndex(keyAlt.params),
+          keyCheckAlt.size(),
           unique(isChinaHits),
           isChinaHits.size(),
           unique(getCountryHits),

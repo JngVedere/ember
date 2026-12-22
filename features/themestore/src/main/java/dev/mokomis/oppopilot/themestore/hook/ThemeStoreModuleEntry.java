@@ -135,12 +135,44 @@ public final class ThemeStoreModuleEntry extends XposedModule {
 
   private void installLocalHooks(
       ClassLoader cl, ThemeAnchors.Result found, List<String> installed, List<String> skipped) {
-    if (found.keyCheck != null && found.keyCheckDescInfoIndex >= 0) {
-      final int descIdx = found.keyCheckDescInfoIndex;
-      final String label = found.keyCheckUsedFallback ? "keyCheck(k)" : "keyCheck(l)";
+    installKeyCheckHook(
+        cl,
+        "keyCheck(l)",
+        found.keyCheckInner,
+        found.keyCheckInnerDescIndex,
+        found.keyCheckInnerHits,
+        installed,
+        skipped);
+    installKeyCheckHook(
+        cl,
+        "keyCheck(k)",
+        found.keyCheckOuter,
+        found.keyCheckOuterDescIndex,
+        found.keyCheckOuterHits,
+        installed,
+        skipped);
+    installKeyCheckHook(
+        cl,
+        "keyCheck(m)",
+        found.keyCheckAlt,
+        found.keyCheckAltDescIndex,
+        found.keyCheckAltHits,
+        installed,
+        skipped);
+  }
+
+  private void installKeyCheckHook(
+      ClassLoader cl,
+      String label,
+      ThemeDex.MethodRef ref,
+      int descIdx,
+      int hits,
+      List<String> installed,
+      List<String> skipped) {
+    if (ref != null && descIdx >= 0) {
       if (installMethodHook(
           cl,
-          found.keyCheck,
+          ref,
           chain -> {
             Object result = chain.proceed();
             if (!on(ThemeStoreSettings.LOCAL)) return result;
@@ -156,8 +188,7 @@ public final class ThemeStoreModuleEntry extends XposedModule {
         skipped.add(label + "(reflect)");
       }
     } else {
-      skipped.add(
-          "keyCheck(l=" + found.keyCheckInnerHits + ",k=" + found.keyCheckOuterHits + ")");
+      skipped.add(label + "(" + hits + ")");
     }
   }
 

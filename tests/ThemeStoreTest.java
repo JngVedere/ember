@@ -228,7 +228,7 @@ public final class ThemeStoreTest {
         "V",
         b.code(b.constStringJumbo(ThemeAnchors.STR_CHECK_TRIAL), b.retVoid()));
 
-    // keyCheck inner (l) and outer (k).
+    // keyCheck inner (l), outer (k), and alt (m).
     b.addMethod(
         "Lxm/e;",
         "CoreResourceUtil.java",
@@ -256,6 +256,21 @@ public final class ThemeStoreTest {
         },
         "I",
         b.code(b.constString(ThemeAnchors.STR_KEY_OUTER), b.retVoid()));
+    b.addMethod(
+        "Lxm/e;",
+        "CoreResourceUtil.java",
+        "m",
+        new String[] {
+          ThemeAnchors.STRING_DESC,
+          ThemeAnchors.CONTEXT_DESC,
+          ThemeAnchors.DESC_INFO_DESC,
+          "I"
+        },
+        "I",
+        b.code(
+            b.constString(ThemeAnchors.STR_KEY_ALT_1),
+            b.constString(ThemeAnchors.STR_KEY_ALT_2),
+            b.retVoid()));
 
     // expireReceiver.
     b.addMethod(
@@ -322,11 +337,20 @@ public final class ThemeStoreTest {
     check(r.checkTrial != null && r.checkTrial.name.equals("e"), "checkTrial via jumbo");
     check(r.expireReceiver != null && r.expireReceiver.name.equals("onReceive"), "expireReceiver");
     check(
-        r.keyCheck != null
-            && r.keyCheck.name.equals("l")
-            && !r.keyCheckUsedFallback
-            && r.keyCheckDescInfoIndex == 1,
-        "keyCheck prefers inner l() with descInfo index 1");
+        r.keyCheckInner != null
+            && r.keyCheckInner.name.equals("l")
+            && r.keyCheckInnerDescIndex == 1,
+        "keyCheckInner l() with descInfo index 1");
+    check(
+        r.keyCheckOuter != null
+            && r.keyCheckOuter.name.equals("k")
+            && r.keyCheckOuterDescIndex == 2,
+        "keyCheckOuter k() with descInfo index 2");
+    check(
+        r.keyCheckAlt != null
+            && r.keyCheckAlt.name.equals("m")
+            && r.keyCheckAltDescIndex == 2,
+        "keyCheckAlt m() with descInfo index 2");
     check(r.isChinaUser != null && r.isChinaUser.name.equals("U"), "isChinaUser excludes Y()");
     check(r.getCountry != null && r.getCountry.name.equals("B"), "getCountry excludes s()");
     check(r.isNotChinaUser != null && r.isNotChinaUser.name.equals("I"), "isNotChinaUser");
@@ -421,11 +445,11 @@ public final class ThemeStoreTest {
     ThemeAnchors.Result fb =
         ThemeAnchors.scan(Collections.singletonList(outerOnly.build()), false, true, false);
     check(
-        fb.keyCheck != null
-            && fb.keyCheckUsedFallback
-            && fb.keyCheck.name.equals("k")
-            && fb.keyCheckDescInfoIndex == 2,
-        "falls back to outer k() with descInfo index 2");
+        fb.keyCheckInner == null
+            && fb.keyCheckOuter != null
+            && fb.keyCheckOuter.name.equals("k")
+            && fb.keyCheckOuterDescIndex == 2,
+        "outer k() resolves independently with descInfo index 2 when inner l() is absent");
 
     // 2. Ambiguity across two DEX files -> fail-safe null.
     DexBuilder d1 = new DexBuilder();
@@ -448,7 +472,7 @@ public final class ThemeStoreTest {
         ThemeAnchors.scan(Arrays.asList(d1.build(), d2.build()), false, false, true);
     check(amb.startTrial == null && amb.startTrialHits == 2, "ambiguous startTrial skipped");
 
-    // 3. Ambiguous inner l() must NOT silently fall back to outer k().
+    // 3. Ambiguous inner l() is skipped while unique outer k() still resolves independently.
     DexBuilder ambInner = new DexBuilder();
     ambInner.addMethod(
         "Lxm/e;",
@@ -480,8 +504,11 @@ public final class ThemeStoreTest {
     ThemeAnchors.Result ambKey =
         ThemeAnchors.scan(Collections.singletonList(ambInner.build()), false, true, false);
     check(
-        ambKey.keyCheck == null && ambKey.keyCheckInnerHits == 2 && ambKey.keyCheckOuterHits == 1,
-        "ambiguous inner keyCheck refuses fallback");
+        ambKey.keyCheckInner == null
+            && ambKey.keyCheckInnerHits == 2
+            && ambKey.keyCheckOuter != null
+            && ambKey.keyCheckOuterHits == 1,
+        "ambiguous inner keyCheck skipped fail-safe while unique outer k() resolves");
   }
 
   private static void testMalformedDexAndPrefilter() {
@@ -530,16 +557,28 @@ public final class ThemeStoreTest {
     System.out.println(
         "  expireReceiver = " + all.expireReceiver + " (hits=" + all.expireReceiverHits + ")");
     System.out.println(
-        "  keyCheck       = "
-            + all.keyCheck
+        "  keyCheckInner  = "
+            + all.keyCheckInner
             + " (descIdx="
-            + all.keyCheckDescInfoIndex
-            + ", fallback="
-            + all.keyCheckUsedFallback
-            + ", l="
+            + all.keyCheckInnerDescIndex
+            + ", hits="
             + all.keyCheckInnerHits
-            + ", k="
+            + ")");
+    System.out.println(
+        "  keyCheckOuter  = "
+            + all.keyCheckOuter
+            + " (descIdx="
+            + all.keyCheckOuterDescIndex
+            + ", hits="
             + all.keyCheckOuterHits
+            + ")");
+    System.out.println(
+        "  keyCheckAlt    = "
+            + all.keyCheckAlt
+            + " (descIdx="
+            + all.keyCheckAltDescIndex
+            + ", hits="
+            + all.keyCheckAltHits
             + ")");
     System.out.println(
         "  isChinaUser    = " + all.isChinaUser + " (hits=" + all.isChinaUserHits + ")");
@@ -560,12 +599,20 @@ public final class ThemeStoreTest {
     check(all.checkTrial != null && all.checkTrialHits == 1, "real checkTrial unique");
     check(all.expireReceiver != null && all.expireReceiverHits == 1, "real expireReceiver unique");
     check(
-        all.keyCheck != null
-            && !all.keyCheckUsedFallback
-            && all.keyCheckDescInfoIndex >= 0
-            && all.keyCheckInnerHits == 1
+        all.keyCheckInner != null
+            && all.keyCheckInnerDescIndex == 1
+            && all.keyCheckInnerHits == 1,
+        "real keyCheckInner unique");
+    check(
+        all.keyCheckOuter != null
+            && all.keyCheckOuterDescIndex == 2
             && all.keyCheckOuterHits == 1,
-        "real keyCheck unique");
+        "real keyCheckOuter unique");
+    check(
+        all.keyCheckAlt != null
+            && all.keyCheckAltDescIndex == 2
+            && all.keyCheckAltHits == 1,
+        "real keyCheckAlt unique");
     check(all.isChinaUser != null && all.isChinaUserHits == 1, "real isChinaUser unique");
     check(all.getCountry != null && all.getCountryHits == 1, "real getCountry unique");
     check(all.isNotChinaUser != null && all.isNotChinaUserHits == 1, "real isNotChinaUser unique");
