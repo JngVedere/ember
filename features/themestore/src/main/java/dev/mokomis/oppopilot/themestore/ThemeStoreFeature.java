@@ -9,8 +9,9 @@ import java.util.*;
 
 /**
  * Hooks for HeyTap Theme Store ({@code com.heytap.themestore}): client-side CN region gate,
- * unsigned local {@code .theme} KeyInfo check, and trial-expiry suppression. All switches default
- * to off and are resolved structurally from the APK's DEX at Theme Store startup.
+ * unsigned local {@code .theme} KeyInfo check, trial-expiry suppression, and update blocking. All
+ * switches default to off and in-app targets are resolved structurally from the APK's DEX at Theme
+ * Store startup.
  */
 public final class ThemeStoreFeature implements Feature {
   private static final String CAVEAT_LIFECYCLE =
@@ -62,6 +63,23 @@ public final class ThemeStoreFeature implements Feature {
               + " behaviour."
               + CAVEAT_LIFECYCLE);
 
+  public static final Fix NO_UPDATE =
+      new Fix(
+          "themestore.noupdate",
+          "Block Theme Store updates",
+          "Automatic Theme Store updates can change obfuscated internals or break compatibility.",
+          "HeyTap Theme Store checks for updates in-app (UpgradeSDK and GooglePlayUpdateManager),"
+              + " and system/store installers such as com.oplus.exsystemservice can push silent"
+              + " updates through Android's PackageInstaller.",
+          "Inside com.heytap.themestore, suppresses UpgradeSDK (checkUpgrade, startDownload,"
+              + " install) and GooglePlayUpdateManager update calls. Inside system_server, rejects"
+              + " PackageInstaller sessions targeting com.heytap.themestore from non-root/non-shell"
+              + " installers while still allowing manual adb/root installs.",
+          "In-app update suppression takes effect on the next Theme Store launch; external"
+              + " PackageInstaller blocking in system_server requires one soft reboot after"
+              + " installing or updating Ember, then toggles live. Turning this off restores"
+              + " updates immediately.");
+
   public String id() {
     return "themestore";
   }
@@ -71,8 +89,8 @@ public final class ThemeStoreFeature implements Feature {
   }
 
   public String description() {
-    return "Region gate, unsigned local .theme support and trial-revert hooks for HeyTap Theme"
-        + " Store.";
+    return "Region gate, unsigned local .theme support, trial-revert and update-blocking hooks for"
+        + " HeyTap Theme Store.";
   }
 
   public int icon() {
@@ -80,7 +98,7 @@ public final class ThemeStoreFeature implements Feature {
   }
 
   public List<Fix> fixes() {
-    return Arrays.asList(REGION, LOCAL, TRIAL);
+    return Arrays.asList(REGION, LOCAL, TRIAL, NO_UPDATE);
   }
 
   public List<Requirement> requirements() {
@@ -109,6 +127,7 @@ public final class ThemeStoreFeature implements Feature {
       {REGION, ThemeStoreSettings.REGION, "Theme Store region", "Pass CN client-side checks"},
       {LOCAL, ThemeStoreSettings.LOCAL, "Local .theme support", "Allow unsigned local .theme"},
       {TRIAL, ThemeStoreSettings.TRIAL, "Stop trial revert", "Keep trial themes past 5 min"},
+      {NO_UPDATE, ThemeStoreSettings.NO_UPDATE, "Block Theme Store updates", "Keep current APK"},
     };
     for (Object[] r : rows) {
       String key = (String) r[1];
@@ -181,6 +200,17 @@ public final class ThemeStoreFeature implements Feature {
         "Stop 5-minute trial revert",
         "Note: local .theme imports likely do not use the trial timer; this switch mainly stops"
             + " store theme trials from reverting after 5 minutes.");
+    toggle(
+        Views.fixCard(body, NO_UPDATE),
+        s,
+        repo,
+        h,
+        refresh,
+        ThemeStoreSettings.NO_UPDATE,
+        "Block Theme Store updates",
+        "In-app checks stop on next Theme Store launch. Blocking silent system/store installs in"
+            + " system_server requires one soft reboot after updating Ember; manual adb/root"
+            + " installs stay allowed.");
 
     setupCard(body, s, repo, h, refresh);
 
@@ -196,8 +226,8 @@ public final class ThemeStoreFeature implements Feature {
         () ->
             h.confirm(
                 "Turn off all Theme Store hooks?",
-                "Region gate, local .theme support and trial-revert hooks return to stock Theme"
-                    + " Store behaviour immediately.",
+                "Region gate, local .theme support, trial-revert and update-blocking hooks return"
+                    + " to stock Theme Store behaviour immediately.",
                 "Turn off",
                 () ->
                     h.task(

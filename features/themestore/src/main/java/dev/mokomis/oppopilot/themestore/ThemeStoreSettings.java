@@ -27,8 +27,14 @@ public final class ThemeStoreSettings {
   /** Skip trial-expiry alarm scheduling and ignore the five trial-expiry broadcasts. */
   public static final String TRIAL = PREFIX + "trial";
 
+  /** Block Theme Store self-updates and non-root/non-shell package installs of Theme Store. */
+  public static final String NO_UPDATE = PREFIX + "noupdate";
+
   public static final List<String> KEYS =
-      Collections.unmodifiableList(Arrays.asList(REGION, LOCAL, TRIAL));
+      Collections.unmodifiableList(Arrays.asList(REGION, LOCAL, TRIAL, NO_UPDATE));
+
+  /** {@code PackageManager.INSTALL_FAILED_ABORTED}, used when rejecting external updates. */
+  public static final int INSTALL_FAILED_ABORTED = -115;
 
   /** Broadcast actions ignored by {@code ThemeTrialExpireReceiver.onReceive} while trial is on. */
   public static final Set<String> TRIAL_EXPIRE_ACTIONS =
@@ -74,6 +80,21 @@ public final class ThemeStoreSettings {
 
   public static boolean isTrialExpireAction(String action) {
     return action != null && TRIAL_EXPIRE_ACTIONS.contains(action);
+  }
+
+  public static boolean isTargetPackage(String packageName) {
+    return PACKAGE.equals(packageName);
+  }
+
+  /**
+   * Returns {@code true} when an install session targeting Theme Store should be blocked while
+   * {@link #NO_UPDATE} is on. Allows {@code root} (appId 0) and {@code shell} / {@code adb install}
+   * (appId 2000) so manual installs and downgrades remain possible.
+   */
+  public static boolean shouldBlockInstallerUid(int callingUid) {
+    if (callingUid < 0) return true;
+    int appId = callingUid % 100000;
+    return appId != 0 && appId != 2000;
   }
 
   /** Reads {@code getprop} output into key → raw value for Ember's Theme Store properties only. */

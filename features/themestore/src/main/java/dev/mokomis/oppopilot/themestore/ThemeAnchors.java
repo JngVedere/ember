@@ -47,6 +47,16 @@ public final class ThemeAnchors {
   static final String STR_IS_US = ", is us: ";
   static final String STR_IS_LOGIN = "isLogin ";
   static final String STR_CN = "CN";
+  static final String STR_UPG_CHECK_1 = "check upgrade param can not be null";
+  static final String STR_UPG_CHECK_2 = "checkUpgrade for package ";
+  static final String STR_UPG_DL_1 = "download upgrade param can not be null";
+  static final String STR_UPG_DL_2 = "startDownload for package ";
+  static final String STR_UPG_INSTALL_1 = "install upgrade param can not be null";
+  static final String STR_UPG_INSTALL_2 = "install package ";
+  static final String STR_GP_TAG = "GooglePlayUpdateManager";
+  static final String STR_GP_CHECK_1 = "Please initialize first.";
+  static final String STR_GP_CHECK_2 = "\u68c0\u67e5\u66f4\u65b0\u5931\u8d25";
+  static final String STR_GP_START = "checkForUpdate: activity is null or finish ";
 
   private static final byte[] B_START_TRIAL = ThemeDex.utf8(STR_START_TRIAL);
   private static final byte[] B_CHECK_TRIAL = ThemeDex.utf8(STR_CHECK_TRIAL);
@@ -64,6 +74,10 @@ public final class ThemeAnchors {
   private static final byte[] B_GET_COUNTRY = ThemeDex.utf8("getCountry");
   private static final byte[] B_EQUALS_IC = ThemeDex.utf8("equalsIgnoreCase");
   private static final byte[] B_CN_LITERAL = ThemeDex.dexLiteralBytes(STR_CN);
+  private static final byte[] B_UPG_CHECK_1 = ThemeDex.utf8(STR_UPG_CHECK_1);
+  private static final byte[] B_UPG_DL_1 = ThemeDex.utf8(STR_UPG_DL_1);
+  private static final byte[] B_UPG_INSTALL_1 = ThemeDex.utf8(STR_UPG_INSTALL_1);
+  private static final byte[] B_GP_TAG = ThemeDex.utf8(STR_GP_TAG);
 
   private static final String[] EMPTY_PARAMS = new String[0];
   private static final String[] ONE_STRING = {STRING_DESC};
@@ -106,6 +120,21 @@ public final class ThemeAnchors {
     public final ThemeDex.MethodRef isNotChinaUser;
     public final int isNotChinaUserHits;
 
+    public final ThemeDex.MethodRef upgradeCheck;
+    public final int upgradeCheckHits;
+
+    public final ThemeDex.MethodRef upgradeDownload;
+    public final int upgradeDownloadHits;
+
+    public final ThemeDex.MethodRef upgradeInstall;
+    public final int upgradeInstallHits;
+
+    public final ThemeDex.MethodRef playUpdateCheck;
+    public final int playUpdateCheckHits;
+
+    public final ThemeDex.MethodRef playUpdateStart;
+    public final int playUpdateStartHits;
+
     public final int dexScanned;
     public final int dexParsed;
 
@@ -131,6 +160,16 @@ public final class ThemeAnchors {
         int getCountryHits,
         ThemeDex.MethodRef isNotChinaUser,
         int isNotChinaUserHits,
+        ThemeDex.MethodRef upgradeCheck,
+        int upgradeCheckHits,
+        ThemeDex.MethodRef upgradeDownload,
+        int upgradeDownloadHits,
+        ThemeDex.MethodRef upgradeInstall,
+        int upgradeInstallHits,
+        ThemeDex.MethodRef playUpdateCheck,
+        int playUpdateCheckHits,
+        ThemeDex.MethodRef playUpdateStart,
+        int playUpdateStartHits,
         int dexScanned,
         int dexParsed) {
       this.startTrial = startTrial;
@@ -154,6 +193,16 @@ public final class ThemeAnchors {
       this.getCountryHits = getCountryHits;
       this.isNotChinaUser = isNotChinaUser;
       this.isNotChinaUserHits = isNotChinaUserHits;
+      this.upgradeCheck = upgradeCheck;
+      this.upgradeCheckHits = upgradeCheckHits;
+      this.upgradeDownload = upgradeDownload;
+      this.upgradeDownloadHits = upgradeDownloadHits;
+      this.upgradeInstall = upgradeInstall;
+      this.upgradeInstallHits = upgradeInstallHits;
+      this.playUpdateCheck = playUpdateCheck;
+      this.playUpdateCheckHits = playUpdateCheckHits;
+      this.playUpdateStart = playUpdateStart;
+      this.playUpdateStartHits = playUpdateStartHits;
       this.dexScanned = dexScanned;
       this.dexParsed = dexParsed;
     }
@@ -162,6 +211,13 @@ public final class ThemeAnchors {
   /** Streams {@code classes*.dex} from an APK one entry at a time so peak memory stays small. */
   public static Result scanApk(
       File apk, boolean needRegion, boolean needLocal, boolean needTrial) throws IOException {
+    return scanApk(apk, needRegion, needLocal, needTrial, false);
+  }
+
+  /** Streams {@code classes*.dex} from an APK one entry at a time so peak memory stays small. */
+  public static Result scanApk(
+      File apk, boolean needRegion, boolean needLocal, boolean needTrial, boolean needNoUpdate)
+      throws IOException {
     Accumulator acc = new Accumulator();
     try (ZipFile zip = new ZipFile(apk)) {
       Enumeration<? extends ZipEntry> entries = zip.entries();
@@ -173,7 +229,7 @@ public final class ThemeAnchors {
           try (InputStream in = zip.getInputStream(e)) {
             bytes = readAll(in, e.getSize());
           }
-          scanDexBytes(bytes, needRegion, needLocal, needTrial, acc);
+          scanDexBytes(bytes, needRegion, needLocal, needTrial, needNoUpdate, acc);
         }
       }
     }
@@ -183,17 +239,32 @@ public final class ThemeAnchors {
   /** Scans an in-memory sequence of DEX blobs (used by JVM tests). */
   public static Result scan(
       Iterable<byte[]> dexList, boolean needRegion, boolean needLocal, boolean needTrial) {
+    return scan(dexList, needRegion, needLocal, needTrial, false);
+  }
+
+  /** Scans an in-memory sequence of DEX blobs (used by JVM tests). */
+  public static Result scan(
+      Iterable<byte[]> dexList,
+      boolean needRegion,
+      boolean needLocal,
+      boolean needTrial,
+      boolean needNoUpdate) {
     Accumulator acc = new Accumulator();
     for (byte[] bytes : dexList) {
-      scanDexBytes(bytes, needRegion, needLocal, needTrial, acc);
+      scanDexBytes(bytes, needRegion, needLocal, needTrial, needNoUpdate, acc);
     }
     return acc.finish();
   }
 
   private static void scanDexBytes(
-      byte[] bytes, boolean needRegion, boolean needLocal, boolean needTrial, Accumulator acc) {
+      byte[] bytes,
+      boolean needRegion,
+      boolean needLocal,
+      boolean needTrial,
+      boolean needNoUpdate,
+      Accumulator acc) {
     acc.dexScanned++;
-    if (!needRegion && !needLocal && !needTrial) return;
+    if (!needRegion && !needLocal && !needTrial && !needNoUpdate) return;
 
     boolean maybeStart = needTrial && ThemeDex.containsBytes(bytes, B_START_TRIAL);
     boolean maybeCheck = needTrial && ThemeDex.containsBytes(bytes, B_CHECK_TRIAL);
@@ -221,6 +292,10 @@ public final class ThemeAnchors {
             && ThemeDex.containsBytes(bytes, B_GET_COUNTRY)
             && ThemeDex.containsBytes(bytes, B_EQUALS_IC)
             && ThemeDex.containsBytes(bytes, B_CN_LITERAL);
+    boolean maybeUpgCheck = needNoUpdate && ThemeDex.containsBytes(bytes, B_UPG_CHECK_1);
+    boolean maybeUpgDl = needNoUpdate && ThemeDex.containsBytes(bytes, B_UPG_DL_1);
+    boolean maybeUpgInstall = needNoUpdate && ThemeDex.containsBytes(bytes, B_UPG_INSTALL_1);
+    boolean maybePlayUpdate = needNoUpdate && ThemeDex.containsBytes(bytes, B_GP_TAG);
 
     if (!maybeStart
         && !maybeCheck
@@ -229,7 +304,11 @@ public final class ThemeAnchors {
         && !maybeKeyOuter
         && !maybeKeyAlt
         && !maybeUserInfo
-        && !maybeIsNotChina) {
+        && !maybeIsNotChina
+        && !maybeUpgCheck
+        && !maybeUpgDl
+        && !maybeUpgInstall
+        && !maybePlayUpdate) {
       return;
     }
 
@@ -276,6 +355,17 @@ public final class ThemeAnchors {
             ? dex.findMethodId(STRING_DESC, "equalsIgnoreCase", ONE_STRING, "Z")
             : -1;
 
+    int sidUpgCheck1 = maybeUpgCheck ? dex.findStringId(STR_UPG_CHECK_1) : -1;
+    int sidUpgCheck2 = maybeUpgCheck ? dex.findStringId(STR_UPG_CHECK_2) : -1;
+    int sidUpgDl1 = maybeUpgDl ? dex.findStringId(STR_UPG_DL_1) : -1;
+    int sidUpgDl2 = maybeUpgDl ? dex.findStringId(STR_UPG_DL_2) : -1;
+    int sidUpgInstall1 = maybeUpgInstall ? dex.findStringId(STR_UPG_INSTALL_1) : -1;
+    int sidUpgInstall2 = maybeUpgInstall ? dex.findStringId(STR_UPG_INSTALL_2) : -1;
+    int sidGpTag = maybePlayUpdate ? dex.findStringId(STR_GP_TAG) : -1;
+    int sidGpCheck1 = maybePlayUpdate ? dex.findStringId(STR_GP_CHECK_1) : -1;
+    int sidGpCheck2 = maybePlayUpdate ? dex.findStringId(STR_GP_CHECK_2) : -1;
+    int sidGpStart = maybePlayUpdate ? dex.findStringId(STR_GP_START) : -1;
+
     boolean doStart = sidStart >= 0 && tidVoid >= 0;
     boolean doCheck = sidCheck >= 0 && tidVoid >= 0;
     boolean doExpire =
@@ -285,6 +375,11 @@ public final class ThemeAnchors {
     boolean doKeyAlt = sidKeyAlt1 >= 0 && sidKeyAlt2 >= 0 && tidInt >= 0;
     boolean doUserInfo = maybeUserInfo && (tidUserInfo >= 0 || sidUserInfoSrc >= 0);
     boolean doIsNotChina = sidCn >= 0 && midGetCountry >= 0 && midEqualsIc >= 0 && tidBool >= 0;
+    boolean doUpgCheck = sidUpgCheck1 >= 0 && sidUpgCheck2 >= 0 && tidVoid >= 0;
+    boolean doUpgDl = sidUpgDl1 >= 0 && sidUpgDl2 >= 0 && tidBool >= 0;
+    boolean doUpgInstall = sidUpgInstall1 >= 0 && sidUpgInstall2 >= 0 && tidVoid >= 0;
+    boolean doGpCheck = sidGpTag >= 0 && sidGpCheck1 >= 0 && sidGpCheck2 >= 0 && tidVoid >= 0;
+    boolean doGpStart = sidGpTag >= 0 && sidGpStart >= 0 && tidBool >= 0;
 
     if (!doStart
         && !doCheck
@@ -293,7 +388,12 @@ public final class ThemeAnchors {
         && !doKeyOuter
         && !doKeyAlt
         && !doUserInfo
-        && !doIsNotChina) {
+        && !doIsNotChina
+        && !doUpgCheck
+        && !doUpgDl
+        && !doUpgInstall
+        && !doGpCheck
+        && !doGpStart) {
       return;
     }
 
@@ -352,6 +452,11 @@ public final class ThemeAnchors {
                         && sidIsLogin >= 0
                         && tidBool >= 0
                         && dex.protoMatches(pid, emptyIds, tidBool);
+                boolean cUpgCheck = doUpgCheck && retIdx == tidVoid;
+                boolean cUpgDl = doUpgDl && retIdx == tidBool;
+                boolean cUpgInstall = doUpgInstall && retIdx == tidVoid;
+                boolean cGpCheck = doGpCheck && retIdx == tidVoid;
+                boolean cGpStart = doGpStart && retIdx == tidBool;
 
                 if (!cStart
                     && !cCheck
@@ -362,7 +467,12 @@ public final class ThemeAnchors {
                     && !cIsNotChina
                     && !cIsChina
                     && !cGetCountry
-                    && !cIsLogin) {
+                    && !cIsLogin
+                    && !cUpgCheck
+                    && !cUpgDl
+                    && !cUpgInstall
+                    && !cGpCheck
+                    && !cGpStart) {
                   return;
                 }
 
@@ -386,6 +496,16 @@ public final class ThemeAnchors {
                         if (cIsLogin && sid == sidIsLogin) flags[0] |= 1024;
                         if (cKeyAlt && sid == sidKeyAlt1) flags[0] |= 16384;
                         if (cKeyAlt && sid == sidKeyAlt2) flags[0] |= 32768;
+                        if (cUpgCheck && sid == sidUpgCheck1) flags[0] |= (1 << 16);
+                        if (cUpgCheck && sid == sidUpgCheck2) flags[0] |= (1 << 17);
+                        if (cUpgDl && sid == sidUpgDl1) flags[0] |= (1 << 18);
+                        if (cUpgDl && sid == sidUpgDl2) flags[0] |= (1 << 19);
+                        if (cUpgInstall && sid == sidUpgInstall1) flags[0] |= (1 << 20);
+                        if (cUpgInstall && sid == sidUpgInstall2) flags[0] |= (1 << 21);
+                        if ((cGpCheck || cGpStart) && sid == sidGpTag) flags[0] |= (1 << 22);
+                        if (cGpCheck && sid == sidGpCheck1) flags[0] |= (1 << 23);
+                        if (cGpCheck && sid == sidGpCheck2) flags[0] |= (1 << 24);
+                        if (cGpStart && sid == sidGpStart) flags[0] |= (1 << 25);
                       }
 
                       @Override
@@ -457,6 +577,28 @@ public final class ThemeAnchors {
                 if (cIsLogin && (f & 1024) != 0) {
                   fbHasIsLogin[0] = true;
                 }
+                if (cUpgCheck && (f & ((1 << 16) | (1 << 17))) == ((1 << 16) | (1 << 17))) {
+                  if (ref == null) ref = dex.methodRef(mid);
+                  if (ref != null) acc.upgradeCheck.add(ref);
+                }
+                if (cUpgDl && (f & ((1 << 18) | (1 << 19))) == ((1 << 18) | (1 << 19))) {
+                  if (ref == null) ref = dex.methodRef(mid);
+                  if (ref != null) acc.upgradeDownload.add(ref);
+                }
+                if (cUpgInstall && (f & ((1 << 20) | (1 << 21))) == ((1 << 20) | (1 << 21))) {
+                  if (ref == null) ref = dex.methodRef(mid);
+                  if (ref != null) acc.upgradeInstall.add(ref);
+                }
+                if (cGpCheck
+                    && (f & ((1 << 22) | (1 << 23) | (1 << 24)))
+                        == ((1 << 22) | (1 << 23) | (1 << 24))) {
+                  if (ref == null) ref = dex.methodRef(mid);
+                  if (ref != null) acc.playUpdateCheck.add(ref);
+                }
+                if (cGpStart && (f & ((1 << 22) | (1 << 25))) == ((1 << 22) | (1 << 25))) {
+                  if (ref == null) ref = dex.methodRef(mid);
+                  if (ref != null) acc.playUpdateStart.add(ref);
+                }
               });
 
           if (isFallback && fbHasIsLogin[0]) {
@@ -512,6 +654,11 @@ public final class ThemeAnchors {
     final List<ThemeDex.MethodRef> keyCheckOuter = new ArrayList<>();
     final List<ThemeDex.MethodRef> keyCheckAlt = new ArrayList<>();
     final List<ThemeDex.MethodRef> isNotChinaUser = new ArrayList<>();
+    final List<ThemeDex.MethodRef> upgradeCheck = new ArrayList<>();
+    final List<ThemeDex.MethodRef> upgradeDownload = new ArrayList<>();
+    final List<ThemeDex.MethodRef> upgradeInstall = new ArrayList<>();
+    final List<ThemeDex.MethodRef> playUpdateCheck = new ArrayList<>();
+    final List<ThemeDex.MethodRef> playUpdateStart = new ArrayList<>();
 
     int exactUserInfoClasses;
     final List<ThemeDex.MethodRef> exactIsChina = new ArrayList<>();
@@ -564,6 +711,16 @@ public final class ThemeAnchors {
           getCountryHits.size(),
           unique(isNotChinaUser),
           isNotChinaUser.size(),
+          unique(upgradeCheck),
+          upgradeCheck.size(),
+          unique(upgradeDownload),
+          upgradeDownload.size(),
+          unique(upgradeInstall),
+          upgradeInstall.size(),
+          unique(playUpdateCheck),
+          playUpdateCheck.size(),
+          unique(playUpdateStart),
+          playUpdateStart.size(),
           dexScanned,
           dexParsed);
     }

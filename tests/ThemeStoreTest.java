@@ -102,15 +102,32 @@ public final class ThemeStoreTest {
       check(!ThemeStoreSettings.isTrialExpireAction(keep), keep + " must pass through");
     }
 
+    // Installer UID rules for NO_UPDATE: allow root (0) and adb shell (2000), block others.
+    check(!ThemeStoreSettings.shouldBlockInstallerUid(0), "root uid 0 allowed");
+    check(!ThemeStoreSettings.shouldBlockInstallerUid(2000), "shell uid 2000 allowed");
+    check(!ThemeStoreSettings.shouldBlockInstallerUid(100000), "user1 root allowed");
+    check(!ThemeStoreSettings.shouldBlockInstallerUid(102000), "user1 shell allowed");
+    for (int uid : new int[] {-1, 1000, 10082, 10349, 110349}) {
+      check(ThemeStoreSettings.shouldBlockInstallerUid(uid), "uid " + uid + " blocked");
+    }
+    check(ThemeStoreSettings.isTargetPackage("com.heytap.themestore"), "target pkg matches");
+    check(!ThemeStoreSettings.isTargetPackage("com.oplus.themestore"), "other pkg ignored");
+    check(!ThemeStoreSettings.isTargetPackage(null), "null pkg ignored");
+
     // getprop parsing ignores unrelated and look-alike keys.
     Map<String, String> raw =
         ThemeStoreSettings.parseGetprop(
             "[persist.ember.themestore.region]: [1]\n"
                 + "[persist.ember.themestore.local]: [0]\n"
+                + "[persist.ember.themestore.noupdate]: [1]\n"
                 + "[persist.ember.themestoreX.trial]: [1]\n"
                 + "[persist.ember.themestore.unknown]: [1]\n"
                 + "[persist.ember.google.cts]: [1]");
-    check(raw.size() == 2 && "1".equals(raw.get(ThemeStoreSettings.REGION)), "getprop parse");
+    check(
+        raw.size() == 3
+            && "1".equals(raw.get(ThemeStoreSettings.REGION))
+            && "1".equals(raw.get(ThemeStoreSettings.NO_UPDATE)),
+        "getprop parse");
 
     // Repository status & hookStatus rules.
     String vectorTemplate =
@@ -331,8 +348,61 @@ public final class ThemeStoreTest {
             b.invoke(0x6e, mEqualsIc),
             b.retVoid()));
 
+    // In-app update suppression targets (UpgradeSDK + GooglePlayUpdateManager).
+    b.addMethod(
+        "Lcom/heytap/upgrade/UpgradeSDK;",
+        "UpgradeSDK.java",
+        "checkUpgrade",
+        new String[] {"Lcom/heytap/upgrade/a;"},
+        "V",
+        b.code(
+            b.constString(ThemeAnchors.STR_UPG_CHECK_1),
+            b.constString(ThemeAnchors.STR_UPG_CHECK_2),
+            b.retVoid()));
+    b.addMethod(
+        "Lcom/heytap/upgrade/UpgradeSDK;",
+        "UpgradeSDK.java",
+        "startDownload",
+        new String[] {"Lcom/heytap/upgrade/b;"},
+        "Z",
+        b.code(
+            b.constString(ThemeAnchors.STR_UPG_DL_1),
+            b.constString(ThemeAnchors.STR_UPG_DL_2),
+            b.retVoid()));
+    b.addMethod(
+        "Lcom/heytap/upgrade/UpgradeSDK;",
+        "UpgradeSDK.java",
+        "install",
+        new String[] {"Lcom/heytap/upgrade/f;"},
+        "V",
+        b.code(
+            b.constString(ThemeAnchors.STR_UPG_INSTALL_1),
+            b.constString(ThemeAnchors.STR_UPG_INSTALL_2),
+            b.retVoid()));
+    b.addMethod(
+        "Lcom/heytap/themestore/GooglePlayUpdateManager;",
+        "GooglePlayUpdateManager.kt",
+        "f",
+        new String[] {"Las/j;"},
+        "V",
+        b.code(
+            b.constString(ThemeAnchors.STR_GP_TAG),
+            b.constString(ThemeAnchors.STR_GP_CHECK_1),
+            b.constString(ThemeAnchors.STR_GP_CHECK_2),
+            b.retVoid()));
+    b.addMethod(
+        "Lcom/heytap/themestore/GooglePlayUpdateManager;",
+        "GooglePlayUpdateManager.kt",
+        "m",
+        new String[] {"Landroid/app/Activity;", "Las/k;"},
+        "Z",
+        b.code(
+            b.constString(ThemeAnchors.STR_GP_TAG),
+            b.constString(ThemeAnchors.STR_GP_START),
+            b.retVoid()));
+
     byte[] dex = b.build();
-    ThemeAnchors.Result r = ThemeAnchors.scan(Collections.singletonList(dex), true, true, true);
+    ThemeAnchors.Result r = ThemeAnchors.scan(Collections.singletonList(dex), true, true, true, true);
     check(r.startTrial != null && r.startTrial.name.equals("t"), "startTrial after 0xfa/0xfe");
     check(r.checkTrial != null && r.checkTrial.name.equals("e"), "checkTrial via jumbo");
     check(r.expireReceiver != null && r.expireReceiver.name.equals("onReceive"), "expireReceiver");
@@ -354,6 +424,13 @@ public final class ThemeStoreTest {
     check(r.isChinaUser != null && r.isChinaUser.name.equals("U"), "isChinaUser excludes Y()");
     check(r.getCountry != null && r.getCountry.name.equals("B"), "getCountry excludes s()");
     check(r.isNotChinaUser != null && r.isNotChinaUser.name.equals("I"), "isNotChinaUser");
+    check(r.upgradeCheck != null && r.upgradeCheck.name.equals("checkUpgrade"), "upgradeCheck");
+    check(
+        r.upgradeDownload != null && r.upgradeDownload.name.equals("startDownload"),
+        "upgradeDownload");
+    check(r.upgradeInstall != null && r.upgradeInstall.name.equals("install"), "upgradeInstall");
+    check(r.playUpdateCheck != null && r.playUpdateCheck.name.equals("f"), "playUpdateCheck");
+    check(r.playUpdateStart != null && r.playUpdateStart.name.equals("m"), "playUpdateStart");
   }
 
   private static void testUserInfoSourceFallback() {
@@ -532,10 +609,12 @@ public final class ThemeStoreTest {
     ThemeAnchors.Result all;
     ThemeAnchors.Result localOnly;
     ThemeAnchors.Result trialOnly;
+    ThemeAnchors.Result noUpdateOnly;
     if (path.isFile()) {
-      all = ThemeAnchors.scanApk(path, true, true, true);
-      localOnly = ThemeAnchors.scanApk(path, false, true, false);
-      trialOnly = ThemeAnchors.scanApk(path, false, false, true);
+      all = ThemeAnchors.scanApk(path, true, true, true, true);
+      localOnly = ThemeAnchors.scanApk(path, false, true, false, false);
+      trialOnly = ThemeAnchors.scanApk(path, false, false, true, false);
+      noUpdateOnly = ThemeAnchors.scanApk(path, false, false, false, true);
     } else {
       File[] files =
           path.listFiles((dir, name) -> name.startsWith("classes") && name.endsWith(".dex"));
@@ -545,9 +624,10 @@ public final class ThemeStoreTest {
           Comparator.comparingInt((File f) -> f.getName().length()).thenComparing(File::getName));
       List<byte[]> blobs = new ArrayList<>();
       for (File f : files) blobs.add(Files.readAllBytes(f.toPath()));
-      all = ThemeAnchors.scan(blobs, true, true, true);
-      localOnly = ThemeAnchors.scan(blobs, false, true, false);
-      trialOnly = ThemeAnchors.scan(blobs, false, false, true);
+      all = ThemeAnchors.scan(blobs, true, true, true, true);
+      localOnly = ThemeAnchors.scan(blobs, false, true, false, false);
+      trialOnly = ThemeAnchors.scan(blobs, false, false, true, false);
+      noUpdateOnly = ThemeAnchors.scan(blobs, false, false, false, true);
     }
     long ms = (System.nanoTime() - t0) / 1_000_000L;
     System.out.println(
@@ -586,6 +666,16 @@ public final class ThemeStoreTest {
     System.out.println(
         "  isNotChinaUser = " + all.isNotChinaUser + " (hits=" + all.isNotChinaUserHits + ")");
     System.out.println(
+        "  upgradeCheck   = " + all.upgradeCheck + " (hits=" + all.upgradeCheckHits + ")");
+    System.out.println(
+        "  upgradeDownload= " + all.upgradeDownload + " (hits=" + all.upgradeDownloadHits + ")");
+    System.out.println(
+        "  upgradeInstall = " + all.upgradeInstall + " (hits=" + all.upgradeInstallHits + ")");
+    System.out.println(
+        "  playUpdateCheck= " + all.playUpdateCheck + " (hits=" + all.playUpdateCheckHits + ")");
+    System.out.println(
+        "  playUpdateStart= " + all.playUpdateStart + " (hits=" + all.playUpdateStartHits + ")");
+    System.out.println(
         "  localOnly parsed="
             + localOnly.dexParsed
             + "/"
@@ -593,7 +683,11 @@ public final class ThemeStoreTest {
             + ", trialOnly parsed="
             + trialOnly.dexParsed
             + "/"
-            + trialOnly.dexScanned);
+            + trialOnly.dexScanned
+            + ", noUpdateOnly parsed="
+            + noUpdateOnly.dexParsed
+            + "/"
+            + noUpdateOnly.dexScanned);
 
     check(all.startTrial != null && all.startTrialHits == 1, "real startTrial unique");
     check(all.checkTrial != null && all.checkTrialHits == 1, "real checkTrial unique");
@@ -616,8 +710,20 @@ public final class ThemeStoreTest {
     check(all.isChinaUser != null && all.isChinaUserHits == 1, "real isChinaUser unique");
     check(all.getCountry != null && all.getCountryHits == 1, "real getCountry unique");
     check(all.isNotChinaUser != null && all.isNotChinaUserHits == 1, "real isNotChinaUser unique");
+    check(all.upgradeCheck != null && all.upgradeCheckHits == 1, "real upgradeCheck unique");
+    check(
+        all.upgradeDownload != null && all.upgradeDownloadHits == 1,
+        "real upgradeDownload unique");
+    check(all.upgradeInstall != null && all.upgradeInstallHits == 1, "real upgradeInstall unique");
+    check(
+        all.playUpdateCheck != null && all.playUpdateCheckHits == 1,
+        "real playUpdateCheck unique");
+    check(
+        all.playUpdateStart != null && all.playUpdateStartHits == 1,
+        "real playUpdateStart unique");
     check(localOnly.dexParsed == 1, "local-only parses only 1 DEX");
     check(trialOnly.dexParsed == 1, "trial-only parses only 1 DEX");
+    check(noUpdateOnly.dexParsed == 1, "noupdate-only parses only 1 DEX");
   }
 
   // ---- Minimal valid DEX builder for self-contained JVM tests ----
